@@ -1,0 +1,32 @@
+# Real services for the integration suites. Ports are offset from the defaults
+# so a local Redis or Postgres keeps running.
+#   bun run services:up
+#   cp .env.example .env
+#   bun run test:integration
+services:
+  # tpl:if redis
+  redis:
+    image: public.ecr.aws/docker/library/redis:7.4-alpine
+    ports: ['6387:6379']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 2s
+      retries: 20
+  # tpl:end
+  # tpl:if postgres
+  postgres:
+    image: public.ecr.aws/docker/library/postgres:17-alpine
+    environment:
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: test
+    ports: ['5447:5432']
+    healthcheck:
+      # Over TCP: during first start the image runs a socket-only server that
+      # already answers, then restarts it.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U test -d test']
+      interval: 2s
+      timeout: 2s
+      retries: 20
+  # tpl:end
