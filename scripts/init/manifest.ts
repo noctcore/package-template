@@ -75,7 +75,7 @@ const NO_SERVICES: Removal = {
 };
 
 const NO_DOCS: Removal = {
-  files: ['site/'],
+  files: ['site/', '.github/workflows/docs.yml'],
   json: [
     ['package.json', ['workspaces', 'site']],
     ['package.json', ['scripts', 'docs:*']],

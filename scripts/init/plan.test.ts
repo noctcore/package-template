@@ -121,12 +121,13 @@ describe('docs', () => {
     expect(text(tree, TRAP)).toContain('// Learn: https://docs.acme.dev/limits/learn/traps/#t1\n');
   });
 
-  test('off points at the repository, and removes a site', () => {
-    const withSite = new Map([...template, ['site/a.md', 'x']]);
+  test('off points at the repository, and removes a site with its workflow', () => {
+    const parts = ['site/a.md', '.github/workflows/docs.yml'];
+    const withSite = new Map([...template, ...parts.map((path) => [path, 'x'] as const)]);
     const tree = plan({ docs: null, extras: ['cli'] }, withSite);
     const home = 'https://github.com/Acme-Inc/rate-limit';
 
-    expect([...tree.keys()].filter((path) => path.startsWith('site/'))).toEqual([]);
+    expect(parts.filter((path) => tree.has(path))).toEqual([]);
     expect(json(tree, MANIFEST)['homepage']).toBe(`${home}#readme`);
     expect(json(tree, 'packages/rate-limit-cli/package.json')['homepage']).toBe(`${home}#readme`);
     expect(json(tree, '.noctcore/release-notes.json')['site']).toBe(`${home}/tree/main`);
