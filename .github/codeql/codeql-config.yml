@@ -1,0 +1,9 @@
+# What CodeQL reads: the packages, their tests and the repo scripts. Build output
+# is not ours to fix, and findings in it would bury the ones that are.
+name: tplpkg
+paths-ignore:
+  - '**/dist/**'
+  - '**/node_modules/**'
+  # tpl:if docs
+  - 'site/.astro/**'
+  # tpl:end
