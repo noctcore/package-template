@@ -7,5 +7,7 @@ api
 .changeset/*.md
 # Docs prose is wrapped by hand.
 **/*.md
+# tpl:if docs
 # The docs site has its own Astro tooling.
 site
+# tpl:end

@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in @tplscope/tplpkg crashed or misbehaved.
+description: Something in the package crashed or misbehaved.
 labels: ['bug']
 body:
   - type: markdown
@@ -8,11 +8,19 @@ body:
         Thanks for reporting. If the bug lets someone run code, or read or change data that is not theirs, **do not file it here**: report it privately as [SECURITY.md](https://github.com/tplowner/tplpkg/blob/main/SECURITY.md) describes.
 
         Never paste secrets, passwords, real email addresses or real hostnames.
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package
+      options:
+        - '@tplscope/tplpkg'
+    validations:
+      required: true
   - type: input
     id: version
     attributes:
       label: Version
-      description: The @tplscope/tplpkg version, or the commit SHA you built from.
+      description: The package version, or the commit SHA you built from.
     validations:
       required: true
   - type: input

@@ -6,7 +6,7 @@ body:
     id: page
     attributes:
       label: Page or file
-      description: A README section, a docs site page, or a source file whose header comment is off.
+      description: A README section, a guide page, or a source file whose header comment is off.
     validations:
       required: true
   - type: textarea
