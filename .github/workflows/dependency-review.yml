@@ -7,6 +7,9 @@ name: dependency review
 # Development dependencies count too: the build may inline one into dist, and
 # the rest run in CI and in the release job.
 #
+# It needs the repository's dependency graph (Settings, Code security). With the
+# graph off, the action fails with "Forbidden".
+#
 # Every action is pinned to a full commit SHA with its version beside it.
 on:
   pull_request:
