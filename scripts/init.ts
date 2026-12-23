@@ -1,0 +1,221 @@
+/**
+ * Turns the template into your package: asks for the names, the services and
+ * the docs site, renames everything, removes what you do not need, proves that
+ * nothing of the template is left, and then deletes itself.
+ *
+ *   bun run init                asks
+ *   bun run init --dry-run ...  prints the plan and writes nothing
+ *   bun run init --scope acme --name rate-limit ...
+ *
+ * Without a terminal every flag is needed; a missing one is named. It uses
+ * nothing but Bun and Node, so it runs before the first `bun install`.
+ * docs/ARCHITECTURE.md describes what it does to the files.
+ */
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { createInterface } from 'node:readline/promises';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+import { collectAnswers, QUESTIONS, type Answers, type Prompt } from './init/answers.js';
+import { currentYear } from './init/clock.js';
+import { parseObject, printJson, removeAt } from './init/json.js';
+import { OWN_FILES } from './init/manifest.js';
+import { compareTrees, planTree } from './init/plan.js';
+import { leftovers } from './init/scan.js';
+import {
+  applyChanges,
+  ignoredFiles,
+  readTree,
+  removeFiles,
+  uncommitted,
+  type Changes,
+  type ReadonlyTree,
+} from './init/tree.js';
+
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
+const RECORD = '.noctcore/template.json';
+/** Raised when a generated repository would need to do something to follow the template. */
+const TEMPLATE_VERSION = 1;
+
+const REBUILD: readonly (readonly string[])[] = [
+  ['install'],
+  ['run', 'release-notes', 'changelog'],
+  ['run', 'build'],
+  ['run', 'api:update'],
+  ['run', 'format'],
+];
+
+const UNDO = 'To undo everything: git restore . && git clean -fd';
+
+function readFlags() {
+  const { values } = parseArgs({
+    options: {
+      ...Object.fromEntries(QUESTIONS.map(({ flag }) => [flag, { type: 'string' as const }])),
+      'dry-run': { type: 'boolean', default: false },
+      help: { type: 'boolean', default: false },
+    },
+  });
+
+  const { 'dry-run': dryRun, help, ...flags } = values;
+
+  return {
+    dryRun: dryRun === true,
+    help: help === true,
+    flags: flags as Readonly<Record<string, string | undefined>>,
+  };
+}
+
+function printHelp(): void {
+  console.log('bun run init [--dry-run] [flags]\n\nAsks for every flag that is not given:\n');
+
+  for (const { flag, text } of QUESTIONS) console.log(`  --${flag.padEnd(12)} ${text}`);
+}
+
+/** Refuses a tree that a failed run could not be undone in, and a second run. */
+function assertFreshTemplate(): void {
+  const { name } = parseObject('package.json', readFileSync(join(ROOT, 'package.json'), 'utf8'));
+
+  if (existsSync(join(ROOT, RECORD)) || name !== '@tplscope/tplpkg-repo')
+    throw new Error(`init has already run here. If that run failed, start over. ${UNDO}`);
+
+  const dirty = uncommitted(ROOT);
+
+  if (dirty.length > 0)
+    throw new Error(`commit or remove these changes first:\n${dirty.join('\n')}`);
+}
+
+async function askAnswers(flags: Readonly<Record<string, string | undefined>>): Promise<Answers> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return collectAnswers(flags, undefined);
+
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+
+  // Ctrl+C and Ctrl+D close the terminal without an answer, and nothing would wait any more.
+  const closed = new Promise<never>((_resolve, reject) => {
+    terminal.once('close', () => reject(new Error('stopped, nothing was written')));
+  });
+
+  const prompt: Prompt = {
+    ask: (text) => Promise.race([terminal.question(text), closed]),
+    say: (text) => console.log(text),
+  };
+
+  try {
+    return await collectAnswers(flags, prompt);
+  } finally {
+    closed.catch(() => undefined);
+    terminal.close();
+  }
+}
+
+function printPlan(answers: Answers, { removed, created, changed }: Changes): void {
+  console.log(`\nAnswers:\n${printJson(answers)}`);
+
+  for (const [title, paths] of Object.entries({
+    Remove: removed,
+    Create: created,
+    Change: changed,
+  }))
+    console.log(`${title} ${paths.length} file(s):\n${paths.map((p) => `  ${p}`).join('\n')}\n`);
+
+  console.log(`Then run:\n${REBUILD.map((args) => `  bun ${args.join(' ')}`).join('\n')}`);
+  console.log(`Then scan for leftovers, and delete:\n${OWN_FILES.map((p) => `  ${p}`).join('\n')}`);
+}
+
+function bun(args: readonly string[]): void {
+  console.log(`\n$ bun ${args.join(' ')}`);
+
+  const { status } = spawnSync(process.execPath, args, { cwd: ROOT, stdio: 'inherit' });
+
+  if (status !== 0) throw new Error(`bun ${args.join(' ')} failed`);
+}
+
+const lockfileVersion = () =>
+  /"lockfileVersion": \d+/u.exec(readFileSync(join(ROOT, 'bun.lock'), 'utf8'))?.[0];
+
+function assertClean(tree: ReadonlyTree): void {
+  const hits = leftovers(tree);
+
+  if (hits.length > 0)
+    throw new Error(`${hits.length} leftover(s) of the template:\n${hits.join('\n')}`);
+}
+
+/** Removes the init script and records the answers. Only after a clean scan. */
+function finish(answers: Answers): void {
+  const manifest = parseObject('package.json', readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  const withoutInit = removeAt(manifest, ['scripts', 'init']);
+
+  if (!withoutInit) throw new Error('package.json has no init script');
+
+  mkdirSync(dirname(join(ROOT, RECORD)), { recursive: true });
+  writeFileSync(join(ROOT, 'package.json'), printJson(withoutInit));
+
+  writeFileSync(
+    join(ROOT, RECORD),
+    printJson({ template: 'noctcore/package-template', version: TEMPLATE_VERSION, answers }),
+  );
+
+  bun(['x', 'prettier', '--write', 'package.json', RECORD]);
+  removeFiles(ROOT, OWN_FILES);
+}
+
+function write(answers: Answers, after: ReadonlyTree, changes: Changes, output: readonly string[]) {
+  const lockfile = lockfileVersion();
+
+  try {
+    removeFiles(ROOT, output);
+    applyChanges(ROOT, after, changes);
+
+    for (const args of REBUILD) bun(args);
+
+    if (lockfileVersion() !== lockfile)
+      throw new Error(`bun ${process.versions['bun']} changed the format of bun.lock`);
+
+    assertClean(readTree(ROOT));
+    finish(answers);
+  } catch (error) {
+    // git clean keeps ignored files, and a folder in packages/ with nothing but
+    // build output in it breaks the scripts that list the packages.
+    removeFiles(ROOT, ignoredFiles(ROOT, new Map()).output);
+
+    throw new Error(`${error instanceof Error ? error.message : String(error)}\n\n${UNDO}`, {
+      cause: error,
+    });
+  }
+}
+
+async function main(): Promise<void> {
+  const { dryRun, help, flags } = readFlags();
+
+  if (help) return printHelp();
+
+  assertFreshTemplate();
+
+  const before = readTree(ROOT);
+  const { output, other } = ignoredFiles(ROOT, before);
+
+  if (other.length > 0)
+    throw new Error(`git ignores these files, move them away first:\n${other.join('\n')}`);
+
+  const answers = await askAnswers(flags);
+  const after = planTree(before, answers, currentYear());
+  const changes = compareTrees(before, after);
+
+  printPlan(answers, changes);
+  assertClean(after);
+
+  if (dryRun) return console.log('\nDry run: nothing was written.');
+
+  write(answers, after, changes, output);
+
+  console.log(`\n@${answers.scope}/${answers.name} is ready. Review it with git status, then run:`);
+  console.log('  bun run gate');
+}
+
+try {
+  await main();
+} catch (error) {
+  console.error(`\ninit: ${error instanceof Error ? error.message : String(error)}`);
+  process.exitCode = 1;
+}
