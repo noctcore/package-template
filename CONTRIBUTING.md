@@ -14,7 +14,9 @@
 packages/tplpkg/src            the package, one file per entry in its `exports`
 packages/tplpkg/tests          unit tests
 packages/tplpkg/tests/traps    one numbered test per trap, listed in TRAPS.md
+<!-- tpl:if redis postgres -->
 packages/tplpkg/tests/integration   *.int.test.ts against real services
+<!-- tpl:end -->
 api/                           the public API as a report, one file per entry point
 scripts/                       the checks `bun run gate` runs
 ```
@@ -34,10 +36,10 @@ bun run services:down
 ```
 
 `bun run gate` runs `format:check`, `build`, `typecheck`, `lint`, `check:api`, `check:deps`,
-`check:workflows`, `check:package`, `check:changesets`, `test` and `test:integration`.
+`check:workflows`, `check:package`, `check:changesets` and `test`.
 
 <!-- tpl:if redis postgres -->
-- `test:integration` reads the service URLs from the environment or from `.env`. A suite whose URL
+- The gate ends with `test:integration`, which reads the service URLs from the environment or from `.env`. A suite whose URL
   is missing is skipped locally; CI sets `TPLPKG_REQUIRE_SERVICES=1`, which makes that a failure.
 <!-- tpl:end -->
 - `bun run format` rewrites every file with Prettier; `format:check` only reports.

@@ -14,8 +14,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # `bun run gate` on both systems. The integration suites run on Linux only: a
-  # hosted Windows runner has no Linux containers, so they are skipped there.
+  # `bun run gate` on both systems.
+  # tpl:if redis postgres
+  # The integration suites run on Linux only: a hosted Windows runner has no
+  # Linux containers, so they are skipped there.
+  # tpl:end
   gate:
     name: gate · ${{ matrix.os == 'windows-latest' && 'windows' || 'linux' }}
     runs-on: ${{ matrix.os }}
@@ -43,6 +46,7 @@ jobs:
       - name: bun.lock matches the manifests
         run: bun install --lockfile-only && git diff --exit-code -- bun.lock
         shell: bash
+      # tpl:if redis postgres
       # TPLPKG_REQUIRE_SERVICES makes a missing service a failure, so a skipped
       # suite can never pass for a green one here.
       - name: Start the services
@@ -51,4 +55,5 @@ jobs:
           bun run services:up
           cp .env.example .env
           echo 'TPLPKG_REQUIRE_SERVICES=1' >> "$GITHUB_ENV"
+      # tpl:end
       - run: bun run gate

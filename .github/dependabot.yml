@@ -43,9 +43,11 @@ updates:
       eslint-plugins:
         patterns: ['@noctcore/eslint-plugin-*']
         update-types: [minor, patch]
+      # tpl:if docs
       docs-site:
         patterns: ['astro', '@astrojs/*']
         update-types: [minor, patch]
+      # tpl:end
       dev-dependencies:
         dependency-type: development
         update-types: [minor, patch]
@@ -53,8 +55,10 @@ updates:
           - '@typescript-eslint/*'
           - 'typescript-eslint'
           - '@noctcore/eslint-plugin-*'
+          # tpl:if docs
           - 'astro'
           - '@astrojs/*'
+          # tpl:end
       dependencies:
         dependency-type: production
         update-types: [minor, patch]
@@ -62,8 +66,10 @@ updates:
           - '@typescript-eslint/*'
           - 'typescript-eslint'
           - '@noctcore/eslint-plugin-*'
+          # tpl:if docs
           - 'astro'
           - '@astrojs/*'
+          # tpl:end
     ignore:
       # The workspace's own packages are linked locally, never pulled from npm.
       - dependency-name: '@tplscope/tplpkg'
