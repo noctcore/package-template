@@ -1,0 +1,48 @@
+# @tplscope/tplpkg (root)
+
+## package.json exports
+{
+  ".": {
+    "import": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "require": {
+      "types": "./dist/index.d.cts",
+      "default": "./dist/index.cjs"
+    }
+  },
+  "./redis": {
+    "import": {
+      "types": "./dist/redis.d.ts",
+      "default": "./dist/redis.js"
+    },
+    "require": {
+      "types": "./dist/redis.d.cts",
+      "default": "./dist/redis.cjs"
+    }
+  },
+  "./postgres": {
+    "import": {
+      "types": "./dist/postgres.d.ts",
+      "default": "./dist/postgres.js"
+    },
+    "require": {
+      "types": "./dist/postgres.d.cts",
+      "default": "./dist/postgres.cjs"
+    }
+  },
+  "./package.json": "./package.json"
+}
+
+## runtime exports
+memoryClaimStore
+
+## declarations
+ClaimStore [interface]
+    claim(key: string, ttlMs: number): Promise<boolean>
+memoryClaimStore [function]: (options?: MemoryClaimStoreOptions) => ClaimStore
+MemoryClaimStoreOptions [interface]
+    readonly now?: () => number
+
+## types reached through the exports (not exported by name)

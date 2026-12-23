@@ -1,0 +1,7 @@
+{
+  "@tplscope/tplpkg": {
+    "dependencies": [],
+    "optionalDependencies": [],
+    "peerDependencies": ["ioredis"]
+  }
+}
