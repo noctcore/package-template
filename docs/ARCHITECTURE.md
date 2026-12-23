@@ -5,22 +5,30 @@ script turns it into yours. This page is the contract between the two, and init 
 
 ## Placeholders
 
-Plain words, replaced everywhere in file contents and in file and folder names. Matching is
-case-sensitive, so the three spellings of the package name are three rows.
-
 | Placeholder | Becomes | Example |
 |---|---|---|
-| `tplscope` | npm scope, without the `@` | `@acme/rate-limit` |
-| `tplpkg` | package name, repository name, docs base path, folder in `packages/`, report names in `api/` | `rate-limit` |
+| `https://tplowner.github.io/tplpkg` | the docs URL, without a slash at the end. Asked on its own, so origin and base path are free; the default is this same address with the names filled in | `https://docs.acme.dev/limits` |
+| `tplscope` | npm scope, without the `@` | `acme` |
+| `tplpkg` | the package name, which is also the repository name and the folder in `packages/`: one value | `rate-limit` |
 | `Tplpkg` | the same name in PascalCase, for titles and type names | `RateLimit` |
-| `TPLPKG` | the same name in CONSTANT_CASE, for environment variables | `RATE_LIMIT_REQUIRE_SERVICES` |
-| `tplowner` | GitHub owner of the repository and of the docs origin `tplowner.github.io` | `acme` |
+| `TPLPKG` | the same name in CONSTANT_CASE, for environment variables | `RATE_LIMIT` |
+| `tplsuffix` | the last part of an extra package's name, only in `template/package/` | `testing` |
+| `tplowner` | GitHub owner of the repository | `acme` |
 | `tplmaintainer` | GitHub login for CODEOWNERS and Dependabot | `jane` |
 | `tplholder` | licence holder | `Jane Doe` |
+| `tplyear` | the year init runs in | `2027` |
 | `Tpldescription.` | one-sentence description, with its full stop | |
 
-`tplpkg` can become a name with a hyphen, so never use it inside a code identifier or an SQL name.
-After init, nothing may match `tpl` followed by a word above, or `tpl:`, in any case.
+- Replace all of them in one pass over file contents, `bun.lock` included, and over file and folder
+  names. Match case and take the longest placeholder first, so an answer is never replaced again.
+- `tplpkg` can become a name with a hyphen, so it never appears inside a code identifier or an SQL
+  name. Names start with a letter and use `a-z`, `0-9` and single hyphens.
+- The description and the holder are free text on one line. Escape them for the file: in JSON as a
+  JSON string; in YAML inside single quotes, with each `'` doubled; in Markdown, and in the HTML
+  inside it, write each of ``& < > " \ ` * _ [ ] { } | ~ #`` as a numeric reference such as `&#42;`.
+  `LICENSE` takes them as they are. They never appear in code.
+- Refuse an answer that contains a placeholder. After init, no path and no tracked file, `bun.lock`
+  included, contains a placeholder of this table or `tpl:`, in upper or lower case.
 
 ## Markers
 
@@ -34,23 +42,61 @@ the file (`#`, `//` or `<!-- -->`):
 ```
 
 Blocks do not nest and have no "else". A kept block loses only its two marker lines. JSON has no
-comments, so JSON files are edited as data.
+comments, so JSON files are edited as data; a dependency object left empty is removed.
 
 ## Options
 
-| Option | On when | Whole files | JSON keys |
+`src`, `tests` and `package.json` are those of `packages/tplpkg` unless a path says otherwise.
+
+| Option | On when | Off removes these files | Off removes these JSON keys |
 |---|---|---|---|
-| `redis` | services include Redis | `src/redis.ts`, `tests/integration/redis.int.test.ts`, `api/tplpkg.redis.api.txt` | `exports["./redis"]`, `ioredis` in `peerDependencies`, `peerDependenciesMeta`, `devDependencies` and `scripts/runtime-dependencies.json` |
-| `postgres` | services include Postgres | `src/postgres.ts`, `tests/integration/postgres.int.test.ts`, `api/tplpkg.postgres.api.txt` | `exports["./postgres"]`, `pg` and `@types/pg` in `devDependencies` |
-| `docs` | a docs site is wanted | `site/` | the `site` workspace and the `docs:*` scripts |
+| `redis` | services include Redis | `src/redis.ts`, `tests/integration/redis.int.test.ts` | `exports["./redis"]`, `ioredis` in `peerDependencies`, `peerDependenciesMeta`, `devDependencies` and `scripts/runtime-dependencies.json` |
+| `postgres` | services include Postgres | `src/postgres.ts`, `tests/integration/postgres.int.test.ts` | `exports["./postgres"]`, `pg` and `@types/pg` in `devDependencies` |
+| `docs` | a docs site is wanted | `site/` | the `site` workspace and the `docs:*` scripts in the root `package.json` |
+| `no-docs` | `docs` is off | | |
 | `noctcore` | the profile is `noctcore`, not `neutral` | | |
 
-`src`, `tests` and the dependency keys are those of `packages/tplpkg`. With no service at all,
-`docker-compose.yml`, `.env.example`, `tests/support/services.ts` and the `services:*` scripts go too.
+**No service at all** also removes `docker-compose.yml`, `.env.example`,
+`vitest.integration.config.ts`, `tests/integration/`, `tests/support/services.ts`, the
+`test:integration` script in both `package.json` files, ` && bun run test:integration` at the end of
+the root `gate` script, and the `services:*` scripts. Every workflow step that needs a service
+sits in a `tpl:if redis postgres` block.
 
-## Files that init moves or rebuilds
+**Docs on or off** changes these values:
 
-- `template/README.md` and `template/LICENSE` replace the files of the same name at the root.
-- `CHANGELOG.md`, `bun.lock` and `api/` are generated: run `harness release-notes changelog`,
-  `bun install`, then `bun run build && bun run api:update`.
-- `packages/tplpkg` stays `"private": true` until its first release, so nothing can publish it early.
+| Where | Docs on | Docs off |
+|---|---|---|
+| `homepage` in every package's `package.json` | the docs URL and `/` | `https://github.com/tplowner/tplpkg#readme` |
+| `site` in `.noctcore/release-notes.json` | the docs URL | `https://github.com/tplowner/tplpkg/tree/main` |
+| the `// Learn:` line in `tests/traps/T*.test.ts` | the docs URL and `/learn/traps/#t<n>` | `https://github.com/tplowner/tplpkg/blob/main/packages/tplpkg/tests/traps/TRAPS.md` |
+
+The release notes tool adds `/changelog/` and the `Docs:` paths to `site`. Under `tree/main` both
+open files of the repository; under the plain repository URL they would be dead links.
+
+## Extra packages
+
+Any number of packages named `tplpkg-<suffix>`. Each is a copy of `template/package/` in
+`packages/tplpkg-<suffix>/`, private like the first. Each one also gets a line in:
+
+| File | Line |
+|---|---|
+| `.changeset/config.json` | its npm name in the one `fixed` group |
+| `.noctcore/release-notes.json` | its npm name in `packages`; `label` becomes `` `@tplscope/tplpkg*` `` |
+| `scripts/runtime-dependencies.json` | its npm name with three empty lists |
+| `.github/ISSUE_TEMPLATE/bug_report.yml` | its npm name in the `package` options, under the first one |
+| `.github/labeler.yml` | a `pkg: tplpkg-<suffix>` label for its folder, once that file exists |
+| `api/` | nothing by hand, `api:update` writes the report |
+| `bunfig.toml` | nothing, a workspace package is linked and never waits for a release age |
+
+## Order of work
+
+1. Drop files, blocks and JSON keys, set the docs values, and copy the extra packages.
+2. Move `template/README.md` and `template/LICENSE` over the files of the same name at the root.
+   Remove `template/`, its `template/package` workspace, `docs/ARCHITECTURE.md` and the reports in
+   `api/`.
+3. Replace the placeholders, in `bun.lock` as plain text too. Only then run `bun install`, which
+   keeps the locked versions and drops what is no longer used.
+4. Rebuild what is generated: `bunx harness release-notes changelog`, `bun run build`,
+   `bun run api:update`, and last `bun run format`, because a name changes line lengths.
+
+Packages stay `"private": true` until their first release, so nothing can publish them early.
