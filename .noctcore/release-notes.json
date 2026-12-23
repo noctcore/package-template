@@ -1,0 +1,8 @@
+{
+  "repo": "tplowner/tplpkg",
+  "site": "https://tplowner.github.io/tplpkg",
+  "shape": "fixed",
+  "packages": ["@tplscope/tplpkg"],
+  "label": "`@tplscope/tplpkg`",
+  "preOneWarning": "Early 0.x releases are not meant for production apps yet."
+}
