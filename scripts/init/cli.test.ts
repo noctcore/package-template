@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -20,7 +21,9 @@ import { applyChanges, ignoredFiles, readTree } from './tree.js';
 
 setDefaultTimeout(120_000);
 
-const BASE = mkdtempSync(join(tmpdir(), 'template-init-'));
+// The full path: on Windows the temporary folder can have a short name (RUNNER~1),
+// and Bun started there writes wrong workspace paths into bun.lock.
+const BASE = realpathSync.native(mkdtempSync(join(tmpdir(), 'template-init-')));
 const NOTHING = 'bun --version';
 
 afterAll(() => rmSync(BASE, { recursive: true, force: true }));
@@ -177,7 +180,8 @@ test('a run ends with the package only, and cannot run twice', () => {
 
   expect(text.filter((content) => content.includes('\r'))).toEqual([]);
 
-  expect(run(root, process.execPath, 'run', 'init').output).toContain('Script not found');
+  // Without the script, Bun may find a program of the system with that name.
+  expect(run(root, process.execPath, 'run', 'init', '--help').output).not.toContain('--scope');
 
   // Put back by hand, it still sees that it has run.
   for (const [path, content] of template)
