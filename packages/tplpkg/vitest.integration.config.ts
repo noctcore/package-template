@@ -15,8 +15,6 @@ if (existsSync(ENV_FILE)) loadEnvFile(ENV_FILE);
 export default defineConfig({
   test: {
     include: ['tests/**/*.int.test.ts'],
-    // Without services there may be no integration suite at all.
-    passWithNoTests: true,
     fileParallelism: false,
     testTimeout: 30_000,
     hookTimeout: 30_000,
