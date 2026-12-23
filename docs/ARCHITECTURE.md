@@ -109,7 +109,8 @@ Any number of packages named `tplpkg-<suffix>`. Each is a copy of `template/pack
    Remove `template/`, its `template/package` workspace, `docs/ARCHITECTURE.md` and the reports in
    `api/`.
 3. Replace the placeholders, in `bun.lock` as plain text too. Only then run `bun install`, which
-   keeps the locked versions and drops what is no longer used.
+   keeps the locked versions and drops what is no longer used, and `bun install --lockfile-only`,
+   which sorts the new names.
 4. Rebuild what is generated: `bun run release-notes changelog`, `bun run build`,
    `bun run api:update`, and last `bun run format`, because a name changes line lengths.
 5. Scan every path and file. Only when nothing is left: delete `scripts/init.ts`, `scripts/init/`,
