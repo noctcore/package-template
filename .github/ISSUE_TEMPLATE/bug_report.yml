@@ -1,0 +1,45 @@
+name: Bug report
+description: Something in @tplscope/tplpkg crashed or misbehaved.
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. If the bug lets someone run code, or read or change data that is not theirs, **do not file it here**: report it privately as [SECURITY.md](https://github.com/tplowner/tplpkg/blob/main/SECURITY.md) describes.
+
+        Never paste secrets, passwords, real email addresses or real hostnames.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The @tplscope/tplpkg version, or the commit SHA you built from.
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Runtime
+      description: The Node version, the versions of the services and clients you use, and how many replicas run.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: The smallest code that shows it.
+      render: ts
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: The error and its stack, or the log line. Read it before pasting.
+    validations:
+      required: true
