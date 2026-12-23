@@ -1,5 +1,5 @@
-// T1: Two callers check a key at the same moment, both find it free, and both do the work.
-// Stopped by: claims.ts (the contract), one-step `claim` in every store
+// T1: Two callers check a key at the same moment, both find it free, and both do the work
+// Stopped by: `claims.ts` (the contract), one-step `claim` in every store
 // Learn: https://tplowner.github.io/tplpkg/learn/traps/#t1
 import { describe, expect, it } from 'vitest';
 
