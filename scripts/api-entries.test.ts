@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-import { apiEntries, reportFile, staleReports } from './api-entries.js';
+import { allApiEntries, apiEntries, reportFile, staleReports } from './api-entries.js';
 
 const dir = join('packages', 'example');
 
@@ -41,6 +41,25 @@ describe('api entries come from package.json exports', () => {
     ).toThrow('"."');
 
     expect(() => entriesOf({ './package.json': './package.json' })).toThrow('no entry point');
+  });
+
+  test('two exports with one report name fail, naming both', () => {
+    const both = (a: string, b: string) => () =>
+      allApiEntries([
+        {
+          dir,
+          manifest: {
+            name: '@example/example',
+            version: '0.0.0',
+            exports: { [a]: dual('one'), [b]: dual('two') },
+          },
+        },
+      ]);
+
+    expect(both('./a/b', './a.b')).toThrow('"./a/b" and @example/example "./a.b"');
+    expect(both('.', './index')).toThrow('"." and @example/example "./index"');
+    expect(both('./redis', './Redis')).toThrow('"./redis" and @example/example "./Redis"');
+    expect(both('./a', './b')).not.toThrow();
   });
 
   test('a report without an entry point is stale', () => {

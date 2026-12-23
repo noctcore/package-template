@@ -13,6 +13,8 @@ export interface ApiEntry {
   /** The package's folder name. */
   readonly pkg: string;
   readonly npmName: string;
+  /** The key in `exports`, such as `./redis`. */
+  readonly key: string;
   /** `index` for `.`, otherwise the subpath with its slashes as dots. */
   readonly name: string;
   readonly exports: unknown;
@@ -55,6 +57,7 @@ export function apiEntries({ dir, manifest }: WorkspacePackage): ApiEntry[] {
     return {
       pkg: basename(dir),
       npmName: manifest.name,
+      key,
       name: key === '.' ? 'index' : key.slice(2).replaceAll('/', '.'),
       exports: manifest.exports,
       esm: join(dir, esm.default),
@@ -68,6 +71,32 @@ export function apiEntries({ dir, manifest }: WorkspacePackage): ApiEntry[] {
 /** The report's file name in `api/`. */
 export function reportFile(entry: Pick<ApiEntry, 'pkg' | 'name'>): string {
   return `${entry.pkg}.${entry.name}.api.txt`;
+}
+
+/**
+ * Every entry point of every package. Two that share a report name throw: one
+ * would overwrite the other, and its API would go unchecked. Case is ignored,
+ * because the file systems of macOS and Windows ignore it.
+ */
+export function allApiEntries(packages: readonly WorkspacePackage[]): ApiEntry[] {
+  const entries = packages.flatMap(apiEntries);
+  const byReport = new Map<string, ApiEntry>();
+
+  for (const entry of entries) {
+    const report = reportFile(entry).toLowerCase();
+    const other = byReport.get(report);
+
+    if (other) {
+      throw new Error(
+        `${other.npmName} "${other.key}" and ${entry.npmName} "${entry.key}" both report to ` +
+          `api/${reportFile(entry)}; rename one of the exports`,
+      );
+    }
+
+    byReport.set(report, entry);
+  }
+
+  return entries;
 }
 
 /** Reports in `api/` that no entry point writes any more. */
