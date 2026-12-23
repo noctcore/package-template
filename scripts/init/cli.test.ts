@@ -143,19 +143,33 @@ test('a run ends with the package only, and cannot run twice', () => {
   for (const folder of ['packages/tplpkg/node_modules/x', 'packages/tplpkg/dist'])
     mkdirSync(join(root, folder), { recursive: true });
 
-  const { status: code, output } = init(root, { extras: 'cli', services: 'redis' });
+  const { status: code, output } = init(root, {
+    extras: 'testing,cli',
+    services: 'redis,postgres',
+  });
 
   expect(output).toContain('@acme/rate-limit is ready');
   expect(code).toBe(0);
-  expect(readdirSync(join(root, 'packages')).sort()).toEqual(['rate-limit', 'rate-limit-cli']);
+
+  expect(readdirSync(join(root, 'packages')).sort()).toEqual([
+    'rate-limit',
+    'rate-limit-cli',
+    'rate-limit-testing',
+  ]);
 
   for (const path of ['scripts/init.ts', 'scripts/init', 'template', 'docs'])
     expect([path, existsSync(join(root, path))]).toEqual([path, false]);
 
   expect(JSON.parse(readFileSync(join(root, '.noctcore/template.json'), 'utf8'))).toMatchObject({
     version: 1,
-    answers: { name: 'rate-limit', extras: ['cli'], services: ['redis'] },
+    answers: { name: 'rate-limit', extras: ['testing', 'cli'], services: ['redis', 'postgres'] },
   });
+
+  // CI of the new repository refreshes the lockfile and fails on any difference.
+  const lock = readFileSync(join(root, 'bun.lock'), 'utf8');
+
+  expect(run(root, process.execPath, 'install', '--lockfile-only').status).toBe(0);
+  expect(readFileSync(join(root, 'bun.lock'), 'utf8')).toBe(lock);
 
   expect(readFileSync(join(root, 'package.json'), 'utf8')).not.toContain('"init"');
 

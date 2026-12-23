@@ -41,6 +41,8 @@ const TEMPLATE_VERSION = 1;
 
 const REBUILD: readonly (readonly string[])[] = [
   ['install'],
+  // An install that drops nothing does not save, which leaves the new names unsorted.
+  ['install', '--lockfile-only'],
   ['run', 'release-notes', 'changelog'],
   ['run', 'build'],
   ['run', 'api:update'],
