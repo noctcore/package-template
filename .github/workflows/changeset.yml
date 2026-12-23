@@ -1,0 +1,67 @@
+name: changeset
+
+# A pull request that changes a published package must carry a changeset, or it
+# merges green and the fix never ships: the release workflow only versions what
+# a changeset names. `changeset status --since` fails when a package changed
+# since the base branch and no changeset covers it.
+#
+# A change that should not release anything (tests or docs inside a package)
+# opts out explicitly with an empty changeset: `bun run changeset --empty`.
+#
+# The format check holds every pending changeset to the entry format the release
+# notes are rendered from (.changeset/README.md): a one-line summary, then the
+# `Behaviour change:`, `Action needed:` and `Docs:` paragraphs, and only the packages
+# this repository releases. It runs `harness release-notes check`.
+#
+# The version dry run runs the real version step (`bun run version-packages`)
+# with the repository's own .changeset/config.json on a throwaway changeset, so a
+# changelog hook that cannot be resolved fails on the pull request instead of on
+# the next push to main. Nothing is committed or pushed; it is the job's last step.
+# Private packages are made public for that step only, so it has something to do.
+#
+# Skipped for the Version Packages PR (it consumes changesets) and for
+# Dependabot, whose dependency bumps are released with the next real change.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request makes the older run worthless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  status:
+    name: changeset status
+    if: github.head_ref != 'changeset-release/main' && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # changesets compares against the base branch, so it needs history.
+          fetch-depth: 0
+          persist-credentials: false
+      # The release notes tool runs on Node and needs 22 or later.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - run: bunx changeset status --since="origin/$BASE_REF"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+      - run: bun run check:changesets
+      # The version step skips private packages, so the flag comes off in this
+      # throwaway checkout: otherwise nothing would be versioned or rendered.
+      - name: Dry run the version step
+        run: |
+          node -e "const fs=require('fs'); for (const dir of fs.readdirSync('packages')) { const file='packages/'+dir+'/package.json'; const manifest=JSON.parse(fs.readFileSync(file,'utf8')); delete manifest.private; fs.writeFileSync(file, JSON.stringify(manifest, null, 2)+'\n'); }"
+          printf -- "---\n'@tplscope/tplpkg': patch\n---\n\nA throwaway entry for the version dry run.\n" > .changeset/zz-version-dry-run.md
+          bun run version-packages
+          git status --short
