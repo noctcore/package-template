@@ -1,0 +1,15 @@
+# @tplscope/tplpkg /postgres
+
+## runtime exports
+CLAIMS_TABLE_SQL
+postgresClaimStore
+
+## declarations
+CLAIMS_TABLE_SQL [const]: "CREATE TABLE IF NOT EXISTS claims (\n  key text PRIMARY KEY,\n  expires_at timestamptz NOT NULL\n)"
+postgresClaimStore [function]: (client: PostgresClient) => ClaimStore
+PostgresClient [interface]
+    query(text: string, values: unknown[]): Promise<{ readonly rowCount: number | null; }>
+
+## types reached through the exports (not exported by name)
+ClaimStore [interface]
+    claim(key: string, ttlMs: number): Promise<boolean>

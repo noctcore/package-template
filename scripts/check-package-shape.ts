@@ -1,0 +1,93 @@
+/**
+ * Checks what each package would look like on npm, from the packed
+ * tarball rather than the source tree.
+ *
+ * Every package is a tsup build, ESM plus CommonJS with its own declarations,
+ * and the manifest is what decides which file a consumer gets.
+ * A manifest that pointed one `types` entry at both conditions handed CommonJS
+ * TypeScript consumers ESM declarations for a `.cjs` file, and nothing in the
+ * build or the tests noticed, because both only read the source.
+ *
+ * So for each package this checks that it has a LICENSE (npm packs only the one
+ * in the package's own folder, never the one at the repository root), packs it
+ * with `bun pm pack` and runs two independent checkers on the result:
+ *
+ * - publint: the manifest fields, `exports` ordering and the files they name;
+ * - @arethetypeswrong/cli: which declarations each module resolution mode
+ *   actually resolves, compared with the JavaScript it loads.
+ *
+ * Run it after `bun run build`; it exits non-zero if either checker complains
+ * about any package.
+ */
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { packPackage, workspacePackages } from './package-tarballs.js';
+
+function run(command: string, args: readonly string[], cwd: string): boolean {
+  // process.execPath is the running bun, so `bun x <bin>` resolves the pinned
+  // root devDependency on macOS, Linux and Windows alike, without a shell.
+  const result = spawnSync(process.execPath, ['x', command, ...args], {
+    cwd,
+    stdio: 'inherit',
+  });
+
+  return result.status === 0;
+}
+
+const packages = workspacePackages();
+
+const scratch = mkdtempSync(join(tmpdir(), 'package-shape-'));
+const failed: string[] = [];
+
+try {
+  for (const { dir, manifest } of packages) {
+    console.log(`\n=== ${manifest.name}`);
+
+    if (!existsSync(join(dir, 'LICENSE'))) failed.push(`${manifest.name} (no LICENSE)`);
+
+    const tarball = packPackage(dir, scratch);
+
+    if (tarball === undefined) {
+      failed.push(`${manifest.name} (bun pm pack failed)`);
+      continue;
+    }
+
+    const lintOk = run('publint', ['--strict'], dir);
+
+    // `node16` skips the legacy `node10` resolution mode, which ignores
+    // `exports` and so never sees a subpath entry. Every supported consumer
+    // (Node 22) resolves through `exports`, which `node16` and `bundler` both
+    // check.
+    // A package whose `exports` carry no `require` condition is ES module only
+    // on purpose, so a CommonJS `require` resolving to ESM
+    // is its documented shape, not a finding. Every other rule still applies.
+    const esmOnly = !JSON.stringify(manifest.exports ?? {}).includes('"require"');
+
+    const typesOk = run(
+      'attw',
+      [
+        tarball,
+        '--profile',
+        'node16',
+        '--format',
+        'table-flipped',
+        ...(esmOnly ? ['--ignore-rules', 'cjs-resolves-to-esm'] : []),
+      ],
+      dir,
+    );
+
+    if (!lintOk) failed.push(`${manifest.name} (publint)`);
+    if (!typesOk) failed.push(`${manifest.name} (attw)`);
+  }
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
+}
+
+if (failed.length > 0) {
+  console.error(`\npackage shape check failed for:\n${failed.map((f) => `  - ${f}`).join('\n')}`);
+  process.exit(1);
+}
+
+console.log(`\npackage shape ok: ${packages.length} package(s)`);

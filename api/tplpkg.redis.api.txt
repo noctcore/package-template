@@ -1,0 +1,13 @@
+# @tplscope/tplpkg /redis
+
+## runtime exports
+redisClaimStore
+
+## declarations
+redisClaimStore [function]: (client: Redis, options?: RedisClaimStoreOptions) => ClaimStore
+RedisClaimStoreOptions [interface]
+    readonly prefix?: string
+
+## types reached through the exports (not exported by name)
+ClaimStore [interface]
+    claim(key: string, ttlMs: number): Promise<boolean>
