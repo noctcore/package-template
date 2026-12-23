@@ -8,7 +8,7 @@
  * TypeScript consumers ESM declarations for a `.cjs` file, and nothing in the
  * build or the tests noticed, because both only read the source.
  *
- * So for each package this checks that it has a LICENSE (npm packs only the one
+ * So for each package this checks that it has a LICENSE with text in it (npm packs only the one
  * in the package's own folder, never the one at the repository root), packs it
  * with `bun pm pack` and runs two independent checkers on the result:
  *
@@ -19,7 +19,7 @@
  * Run it after `bun run build`; it exits non-zero if either checker complains
  * about any package.
  */
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -45,7 +45,11 @@ try {
   for (const { dir, manifest } of packages) {
     console.log(`\n=== ${manifest.name}`);
 
-    if (!existsSync(join(dir, 'LICENSE'))) failed.push(`${manifest.name} (no LICENSE)`);
+    const licence = join(dir, 'LICENSE');
+
+    if (!existsSync(licence)) failed.push(`${manifest.name} (no LICENSE)`);
+    else if (readFileSync(licence, 'utf8').trim() === '')
+      failed.push(`${manifest.name} (empty LICENSE)`);
 
     const tarball = packPackage(dir, scratch);
 

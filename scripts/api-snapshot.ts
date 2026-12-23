@@ -24,7 +24,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import ts from 'typescript';
 
-import { apiEntries, reportFile, staleReports, type ApiEntry } from './api-entries.js';
+import { allApiEntries, reportFile, staleReports, type ApiEntry } from './api-entries.js';
 import { workspacePackages } from './package-tarballs.js';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -273,8 +273,7 @@ function fail(message: string): void {
 
 mkdirSync(OUT, { recursive: true });
 
-const packages = workspacePackages();
-const entries = packages.flatMap(apiEntries);
+const entries = allApiEntries(workspacePackages());
 
 for (const entry of entries) {
   const id = `${entry.pkg}/${entry.name}`;
