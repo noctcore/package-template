@@ -52,7 +52,7 @@ comments, so JSON files are edited as data; a dependency object left empty is re
 |---|---|---|---|
 | `redis` | services include Redis | `src/redis.ts`, `tests/integration/redis.int.test.ts` | `exports["./redis"]`, `ioredis` in `peerDependencies`, `peerDependenciesMeta`, `devDependencies` and `scripts/runtime-dependencies.json` |
 | `postgres` | services include Postgres | `src/postgres.ts`, `tests/integration/postgres.int.test.ts` | `exports["./postgres"]`, `pg` and `@types/pg` in `devDependencies` |
-| `docs` | a docs site is wanted | `site/` | the `site` workspace and the `docs:*` scripts in the root `package.json` |
+| `docs` | a docs site is wanted | `site/`, `.github/workflows/docs.yml` | the `site` workspace and the `docs:*` scripts in the root `package.json` |
 | `no-docs` | `docs` is off | | |
 | `noctcore` | the profile is `noctcore`, not `neutral` | | |
 
