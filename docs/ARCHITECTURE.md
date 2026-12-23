@@ -1,7 +1,8 @@
 # How the template is put together
 
 The template is a real package: it installs, builds and tests under placeholder names. The init
-script turns it into yours. This page is the contract between the two, and init deletes it.
+script (`bun run init`) turns it into yours. This page is the contract between the two, and init
+deletes it. `scripts/init/plan.test.ts` holds the real files to it.
 
 ## Placeholders
 
@@ -12,7 +13,7 @@ script turns it into yours. This page is the contract between the two, and init 
 | `tplpkg` | the package name, which is also the repository name and the folder in `packages/`: one value | `rate-limit` |
 | `Tplpkg` | the same name in PascalCase, for titles and type names | `RateLimit` |
 | `TPLPKG` | the same name in CONSTANT_CASE, for environment variables | `RATE_LIMIT` |
-| `tplsuffix` | the last part of an extra package's name, only in `template/package/` | `testing` |
+| `tplsuffix` | the last part of an extra package's name, in `template/package/` and in its two `bun.lock` entries | `testing` |
 | `tplowner` | GitHub owner of the repository | `acme` |
 | `tplmaintainer` | GitHub login for CODEOWNERS and Dependabot | `jane` |
 | `tplholder` | licence holder | `Jane Doe` |
@@ -21,12 +22,19 @@ script turns it into yours. This page is the contract between the two, and init 
 
 - Replace all of them in one pass over file contents, `bun.lock` included, and over file and folder
   names. Match case and take the longest placeholder first, so an answer is never replaced again.
+  `tplsuffix` is the exception: step 1 below replaces it in each copy, because every copy has its
+  own value.
 - `tplpkg` can become a name with a hyphen, so it never appears inside a code identifier or an SQL
-  name. Names start with a letter and use `a-z`, `0-9` and single hyphens.
+  name. It starts with a letter and uses `a-z`, `0-9` and single hyphens. The scope, the suffixes
+  and the logins may start with a digit, and a login may have capitals.
 - The description and the holder are free text on one line. Escape them for the file: in JSON as a
   JSON string; in YAML inside single quotes, with each `'` doubled; in Markdown, and in the HTML
-  inside it, write each of ``& < > " \ ` * _ [ ] { } | ~ #`` as a numeric reference such as `&#42;`.
-  `LICENSE` takes them as they are. They never appear in code.
+  inside it, write each of ``& < > " \ ` * _ [ ] { } | ~ # $`` as a numeric reference such as
+  `&#42;`, and the first character too unless it is a letter (`- ` would start a list).
+  `LICENSE` takes them as they are. They never appear in code, and in YAML, page frontmatter
+  included, the quoted string is the whole value of its line. Init refuses any other place.
+- Refuse free text with a line break, an invisible character or `${{`, which GitHub Actions would
+  evaluate inside any quotes.
 - Refuse an answer that contains a placeholder. After init, no path and no tracked file, `bun.lock`
   included, contains a placeholder of this table or `tpl:`, in upper or lower case.
 
@@ -43,6 +51,7 @@ the file (`#`, `//` or `<!-- -->`):
 
 Blocks do not nest and have no "else". A kept block loses only its two marker lines. JSON has no
 comments, so JSON files are edited as data; a dependency object left empty is removed.
+Any other line with `tpl:` in it is an error.
 
 ## Options
 
@@ -58,8 +67,8 @@ comments, so JSON files are edited as data; a dependency object left empty is re
 
 **No service at all** also removes `docker-compose.yml`, `.env.example`,
 `vitest.integration.config.ts`, `tests/integration/`, `tests/support/services.ts`, the
-`test:integration` script in both `package.json` files, ` && bun run test:integration` at the end of
-the root `gate` script, and the `services:*` scripts. Every workflow step that needs a service
+`test:integration` script in both `package.json` files and the `services:*` scripts. The root `gate`
+script loses every `bun run` step whose script is gone. Every workflow step that needs a service
 sits in a `tpl:if redis postgres` block.
 
 **Docs on or off** changes these values:
@@ -69,6 +78,9 @@ sits in a `tpl:if redis postgres` block.
 | `homepage` in every package's `package.json` | the docs URL and `/` | `https://github.com/tplowner/tplpkg#readme` |
 | `site` in `.noctcore/release-notes.json` | the docs URL | `https://github.com/tplowner/tplpkg/tree/main` |
 | the `// Learn:` line in `tests/traps/T*.test.ts` | the docs URL and `/learn/traps/#t<n>` | `https://github.com/tplowner/tplpkg/blob/main/packages/tplpkg/tests/traps/TRAPS.md` |
+
+With docs off, a link to the docs site anywhere else has to sit in a `tpl:if docs` block, or init
+stops.
 
 The release notes tool adds `/changelog/` and the `Docs:` paths to `site`. Under `tree/main` both
 open files of the repository; under the plain repository URL they would be dead links.
@@ -86,17 +98,25 @@ Any number of packages named `tplpkg-<suffix>`. Each is a copy of `template/pack
 | `.github/ISSUE_TEMPLATE/bug_report.yml` | its npm name in the `package` options, under the first one |
 | `.github/labeler.yml` | a `pkg: tplpkg-<suffix>` label for its folder |
 | `api/` | nothing by hand, `api:update` writes the report |
+| `bun.lock` | the two entries of `template/package`, once per copy, so the versions stay locked |
 | `bunfig.toml` | nothing, a workspace package is linked and never waits for a release age |
 
 ## Order of work
 
-1. Drop files, blocks and JSON keys, set the docs values, and copy the extra packages.
+1. Drop files, blocks and JSON keys, set the docs values, and copy the extra packages with their
+   suffix filled in.
 2. Move `template/README.md` and `template/LICENSE` over the files of the same name at the root.
    Remove `template/`, its `template/package` workspace, `docs/ARCHITECTURE.md` and the reports in
    `api/`.
 3. Replace the placeholders, in `bun.lock` as plain text too. Only then run `bun install`, which
    keeps the locked versions and drops what is no longer used.
-4. Rebuild what is generated: `bunx harness release-notes changelog`, `bun run build`,
+4. Rebuild what is generated: `bun run release-notes changelog`, `bun run build`,
    `bun run api:update`, and last `bun run format`, because a name changes line lengths.
+5. Scan every path and file. Only when nothing is left: delete `scripts/init.ts`, `scripts/init/`,
+   `.github/workflows/template-init.yml` and the `init` script, and write `.noctcore/template.json`
+   with the version of the template and the answers.
+
+Steps 1 to 3 are worked out in memory first, so `--dry-run` and a refused answer write nothing. A run
+that fails later is undone with `git restore . && git clean -fd`.
 
 Packages stay `"private": true` until their first release, so nothing can publish them early.
