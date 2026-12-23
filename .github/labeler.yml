@@ -1,0 +1,32 @@
+# Path based labels for pull requests, applied by .github/workflows/labeler.yml.
+# Names match the repo labels (gh label list). Create a label before adding it here.
+
+'pkg: tplpkg':
+  - changed-files:
+      - any-glob-to-any-file: ['packages/tplpkg/**']
+
+'area: testing':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'packages/*/tests/**'
+          - 'packages/*/vitest*.config.ts'
+          # tpl:if redis postgres
+          - 'docker-compose.yml'
+          # tpl:end
+
+'area: docs':
+  - changed-files:
+      - any-glob-to-any-file:
+          # Not **/*.md: every changeset in .changeset/ is Markdown too.
+          - '*.md'
+          - 'packages/*/README.md'
+          # tpl:if docs
+          - 'site/**'
+          # tpl:end
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '.github/**'
+          - 'scripts/**'
+          - 'eslint.config.js'

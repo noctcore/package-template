@@ -1,0 +1,33 @@
+name: dependency review
+
+# Fails a pull request that adds or bumps a dependency with a known advisory of
+# high severity or worse, or with a licence outside the allowlist in
+# .github/dependency-review-config.yml.
+#
+# Development dependencies count too: the build may inline one into dist, and
+# the rest run in CI and in the release job.
+#
+# Every action is pinned to a full commit SHA with its version beside it.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request makes the older run worthless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: dependency review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          config-file: ./.github/dependency-review-config.yml

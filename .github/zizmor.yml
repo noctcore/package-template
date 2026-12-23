@@ -1,0 +1,3 @@
+# zizmor configuration (https://docs.zizmor.sh/configuration/). Nothing is ignored.
+# An ignore names the workflow and line, and carries its reason as a comment.
+rules: {}
