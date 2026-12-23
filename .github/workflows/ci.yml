@@ -14,29 +14,33 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # `bun run gate` on both systems.
+  # `bun run gate` on Node 22 (the engines floor) and 24, and on Windows.
   # tpl:if redis postgres
   # The integration suites run on Linux only: a hosted Windows runner has no
   # Linux containers, so they are skipped there.
   # tpl:end
   gate:
-    name: gate · ${{ matrix.os == 'windows-latest' && 'windows' || 'linux' }}
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest]
+        include:
+          - { name: gate · linux, os: ubuntu-24.04, node: 22 }
+          - { name: gate · linux · node 24, os: ubuntu-24.04, node: 24 }
+          - { name: gate · windows, os: windows-latest, node: 22 }
     steps:
       # No `core.autocrlf` setting on Windows: .gitattributes has to be enough.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Vitest, tsc and ESLint start through a Node shebang, so pin the Node
-      # they run on (22 is the engines floor).
+      # they run on.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
+      - run: node --version
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.2
@@ -48,12 +52,88 @@ jobs:
         shell: bash
       # tpl:if redis postgres
       # TPLPKG_REQUIRE_SERVICES makes a missing service a failure, so a skipped
-      # suite can never pass for a green one here.
+      # suite can never pass for a green one here. The images come from a public
+      # registry that limits anonymous pulls, so they are pulled one at a time,
+      # with three tries.
       - name: Start the services
         if: runner.os == 'Linux'
+        env:
+          COMPOSE_PARALLEL_LIMIT: '1'
         run: |
+          for attempt in 1 2 3; do
+            docker compose pull && break
+            if [ "$attempt" = 3 ]; then echo "::error::pulling the images failed three times"; exit 1; fi
+            sleep 15
+          done
           bun run services:up
           cp .env.example .env
           echo 'TPLPKG_REQUIRE_SERVICES=1' >> "$GITHUB_ENV"
       # tpl:end
       - run: bun run gate
+
+  # The peer ranges the packages publish, proved: every peer at the lowest version
+  # its range allows ("floor") and at the newest ("latest").
+  # scripts/peer-matrix.ts reads the ranges and rewrites the dev dependencies; the
+  # install is not frozen on purpose and the checkout is thrown away. A package
+  # with no peer dependency is tested as it is.
+  peers:
+    name: peers · ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [floor, latest]
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - run: bun scripts/peer-matrix.ts "$TARGET"
+      - run: bun install
+      # Fails when a floor run did not resolve to the floor.
+      - name: Show the installed peers
+        run: bun scripts/peer-matrix.ts show "$TARGET"
+      - run: bun run build
+      - run: bun run --filter './packages/*' typecheck
+      - run: bun run --filter './packages/*' test
+      # tpl:if redis postgres
+      - name: Start the services
+        env:
+          COMPOSE_PARALLEL_LIMIT: '1'
+        run: |
+          for attempt in 1 2 3; do
+            docker compose pull && break
+            if [ "$attempt" = 3 ]; then echo "::error::pulling the images failed three times"; exit 1; fi
+            sleep 15
+          done
+          bun run services:up
+          cp .env.example .env
+          echo 'TPLPKG_REQUIRE_SERVICES=1' >> "$GITHUB_ENV"
+      - run: bun run test:integration
+      # tpl:end
+
+  # The one check a branch rule needs. It runs whatever happened before it and
+  # fails unless every job it needs succeeded, so a failed, cancelled or skipped
+  # job cannot pass. A new job in this file belongs in `needs`.
+  ci-ok:
+    name: ci ok
+    needs: [gate, peers]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every needed job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e 'length > 0 and all(.[]; .result == "success")' > /dev/null
