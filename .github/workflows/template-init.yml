@@ -23,7 +23,7 @@ jobs:
       run:
         shell: bash
     env:
-      GENERATED: ${{ github.workspace }}/../generated
+      GENERATED: ../generated
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,8 +38,7 @@ jobs:
       - name: Export the template
         run: |
           mkdir "$GENERATED"
-          git archive --output template.tar HEAD
-          tar -xf template.tar -C "$GENERATED"
+          git archive HEAD | tar -x -C "$GENERATED"
           cd "$GENERATED"
           git init --quiet --initial-branch main
           git config user.name template-init
