@@ -40,6 +40,15 @@ describe('trap table check', () => {
   it.each([
     ['a row with a typo', ROW.replace('| T1 |', '| T1|'), NAME, text(), "not in the table's form"],
     ['a row with another prefix', ROW.replace('T1', 'X1'), NAME, text(), "not in the table's form"],
+    ['a row without its first pipe', ROW.slice(2), NAME, text(), "not in the table's form"],
+    [
+      'a row that repeats the header',
+      `${ROW}\n| ID | x |`,
+      NAME,
+      text(),
+      "not in the table's form",
+    ],
+    ['a row that starts like the header', ROW.replace('T1', 'ID'), NAME, text(), 'form'],
     ['a row without a file', ROW, 'T01-other.test.ts', text(), 'no file T01-breaks.test.ts'],
     ['a file without a row', '', NAME, text(), '0 rows'],
     ['a file listed twice', `${ROW}\n${ROW}`, NAME, text(), '2 rows'],
@@ -51,5 +60,9 @@ describe('trap table check', () => {
     ['no page', ROW, NAME, text(''), 'line 3'],
   ])('refuses %s', (_case, rows, name, content, problem) => {
     expect(check(rows, [name, content])).toContain(problem);
+  });
+
+  it('refuses a table without its header', () => {
+    expect(trapTableProblems(ROW, new Map([[NAME, text()]]))).toHaveLength(1);
   });
 });
