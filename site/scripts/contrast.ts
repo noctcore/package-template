@@ -1,7 +1,14 @@
 /**
  * Holds the colour tokens to WCAG AA: 4.5:1 for text, 3:1 for what a control needs to be seen
- * and used. It runs on every token set in both themes, and it fails on a token nobody listed
- * here and on a colour written anywhere but in a token, so no colour can go unchecked.
+ * and used.
+ *
+ * Covered: every pairing listed below, in every token set and both themes. A token in no pairing
+ * fails. So does a colour from anywhere but a token: one written into the CSS, the Astro and MDX
+ * files or astro.config.ts, and one of Starlight's own `--sl-color-*` read there directly.
+ *
+ * Not covered: where a token is used. A listed token in a role no pairing has, such as the line
+ * colour on text, passes, so a new use of a token needs its pairing added by hand. Neither are
+ * the colours Starlight sets and theme.css does not map to a token, nor `opacity`.
  *
  *   bun scripts/contrast.ts
  */
@@ -176,16 +183,23 @@ const COLOUR_FUNCTION =
 const NO_COLOUR = new Set(['transparent', 'currentcolor']);
 
 function coloursIn(value: string): string[] {
+  const starlight = [...value.matchAll(/var\(\s*(--sl-color-[\w-]+)/gu)].map(
+    ([, name = '']) => name,
+  );
+
   const plain = value.replace(/var\(\s*--[\w-]+|url\([^)]*\)|"[^"]*"|'[^']*'/gu, ' ');
 
   const words = [...plain.matchAll(/#[\da-f]{3,8}\b|(?<![\w-])[a-z]+(?![\w(-])/giu)]
     .map(([word]) => word.toLowerCase())
     .filter((word) => !NO_COLOUR.has(word) && Bun.color(word, 'css') !== null);
 
-  return COLOUR_FUNCTION.test(plain) ? [plain.trim(), ...words] : words;
+  return [...starlight, ...(COLOUR_FUNCTION.test(plain) ? [plain.trim()] : []), ...words];
 }
 
-/** Colours in a stylesheet that are not the value of a `--docs-*` token in a `:root` block. */
+/**
+ * Colours in a stylesheet that are not the value of a `--docs-*` token in a `:root` block, and
+ * Starlight's own, which no pairing measures.
+ */
 export function rawColours(css: string): string[] {
   const rest = withoutComments(css).replace(TOKEN_BLOCK, (block) => block.replace(TOKEN, ''));
 
@@ -208,6 +222,20 @@ export function rawColoursInMarkup(source: string): string[] {
   ].map(([, value = '']) => `x{x:${value};}`);
 
   return [...blocks.map(([, css = '']) => css), ...styles, ...paints].flatMap(rawColours);
+}
+
+/** Settings that hold words for a reader, where "Red" is no colour. */
+const PROSE = new Set(['title', 'label', 'name', 'description']);
+
+/** The same for astro.config.ts: its strings, except prose, paths and package names. */
+export function rawColoursInConfig(source: string): string[] {
+  const code = source.replace(/^\s*\/\/.*$/gmu, '');
+
+  return [...code.matchAll(/(?:(\w+):\s*)?(?:'([^'\n]*)'|"([^"\n]*)"|`([^`]*)`)/gu)]
+    .filter(([, key = '']) => !PROSE.has(key))
+    .map(([, , single, double, template]) => single ?? double ?? template ?? '')
+    .filter((text) => !/^[^\s()]*\/[^\s()]*$/u.test(text))
+    .flatMap(coloursIn);
 }
 
 /**
