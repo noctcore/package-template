@@ -6,9 +6,9 @@ name: release
 #   plan     Decides the path from the tree (`scripts/release-plan.ts`): changesets
 #            pending, or no changesets and a package version npm does not have yet,
 #            or neither. When the run would publish, it also refuses to go on unless
-#            the `release` environment exists with a required reviewer
-#            (`scripts/release-environment.ts`). It holds a read token and nothing
-#            else.
+#            the `release` environment exists with a required reviewer and a branch
+#            limit (`scripts/release-environment.ts`). It holds a read token and
+#            nothing else.
 #   version  Runs when changesets are pending. The Changesets action opens or updates
 #            the "Version Packages" PR. Its version step (`bun run version-packages`,
 #            which runs `harness release-notes version`) reads the pending changesets
