@@ -114,6 +114,7 @@ describe('siteLinks', () => {
 describe('addressProblems', () => {
   const present = 'https://acme.dev/limits/';
   const old = 'https://acme.github.io/limits/';
+  const PAGES = ['/limits/', '/limits/learn/traps/', '/limits/changelog/', '/limits/404.html'];
 
   const files = (site: string) => [
     { path: 'packages/limits/package.json', text: `{\n  "homepage": "${site}"\n}` },
@@ -126,11 +127,11 @@ describe('addressProblems', () => {
   ];
 
   it('passes the present address', () => {
-    expect(addressProblems(files(present), SITE)).toEqual([]);
+    expect(addressProblems(files(present), SITE, PAGES)).toEqual([]);
   });
 
   it('reports every link to an earlier address', () => {
-    expect(addressProblems(files(old), SITE)).toEqual([
+    expect(addressProblems(files(old), SITE, PAGES)).toEqual([
       `packages/limits/package.json: "${old}" is not under ${present}`,
       `packages/limits/tests/traps/TRAPS.md: "${old}learn/traps/" is not under ${present}`,
       `packages/limits/tests/traps/T01-a.test.ts: "${old}learn/traps/#t1" is not under ${present}`,
@@ -139,13 +140,35 @@ describe('addressProblems', () => {
     ]);
   });
 
+  it.each([
+    `[docs](${old})`,
+    `[**The docs**](${old})`,
+    `<a class="x" href="${old}"><strong>Docs</strong></a>`,
+    `[the first trap](${old}learn/traps/#t1)`,
+    `[trap]: ${old}learn/traps`,
+    `See ${old}changelog/.`,
+  ])('reports %s in any Markdown file', (text) => {
+    for (const path of ['template/README.md', 'packages/limits/tests/traps/TRAPS.md']) {
+      expect(addressProblems([{ path, text }], SITE, PAGES).join()).toContain(
+        `${path}: "https://acme.github.io/limits/`,
+      );
+
+      expect(addressProblems([{ path, text: text.replaceAll(old, present) }], SITE, PAGES)).toEqual(
+        [],
+      );
+    }
+  });
+
   it('leaves other files and other links alone', () => {
     const other = [
-      { path: 'README.md', text: `[docs](${old})` },
+      { path: 'scripts/a.ts', text: `// ${old}learn/traps/` },
       { path: 'CHANGELOG.md', text: '[#4](https://github.com/acme/limits/pull/4)' },
+      { path: 'README.md', text: '[notes](https://github.com/acme/limits/tree/main/changelog/)' },
+      { path: 'README.md', text: '[Redis docs](https://redis.io/docs/), [docs](docs/a.md)' },
+      { path: 'docs/a.md', text: 'The docs are at `https://acme.dev/limits`.' },
     ];
 
-    expect(addressProblems(other, SITE)).toEqual([]);
+    expect(addressProblems(other, SITE, PAGES)).toEqual([]);
   });
 });
 

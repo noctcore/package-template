@@ -3,7 +3,9 @@
  * green, so this checks the emitted HTML:
  *
  * - every link to the site resolves, on its pages and in the files of the repository
- *   (link-check.ts), and none of those files still names an earlier address of the site;
+ *   (link-check.ts);
+ * - no `homepage`, `Learn:` line or Markdown file still links to an earlier address of the site,
+ *   as far as the text of the link or the end of its address tells what it was meant for;
  * - every page's canonical address is the one it is served at;
  * - the changelog page has an anchor for every released version (changelog-checks.ts);
  * - every colour of the highlighted code is readable on the code ground (contrast.ts).
@@ -91,7 +93,11 @@ const { failures, checked } = checkSite(pages, { origin, base, exists: emitted, 
 const changelog = pages.find(({ path }) => path === `${base}/changelog/`);
 
 failures.push(
-  ...addressProblems(files, DOCS_URL),
+  ...addressProblems(
+    files,
+    DOCS_URL,
+    pages.map(({ path }) => path),
+  ),
   ...canonicalProblems(pages, DOCS_URL),
   ...(changelog ? changelogProblems(changelog.html) : ['the page was not emitted']).map(
     (problem) => `changelog: ${problem}`,
