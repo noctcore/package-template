@@ -6,7 +6,12 @@ interface Job {
   if?: string;
   needs?: string[];
   'continue-on-error'?: unknown;
-  steps: { run?: string; env?: Record<string, string>; 'continue-on-error'?: unknown }[];
+  steps: {
+    if?: string;
+    run?: string;
+    env?: Record<string, string>;
+    'continue-on-error'?: unknown;
+  }[];
 }
 
 const workflow = Bun.YAML.parse(
@@ -34,10 +39,11 @@ describe('ci.yml ci ok verdict', () => {
   const last = step?.run?.trim().split('\n').at(-1) ?? '';
   const expression = /^echo "\$NEEDS" \| jq -e '([^']+)' > \/dev\/null$/u.exec(last)?.[1];
 
-  test('is the last line of the only step, and may not be ignored', () => {
+  test('is the last line of the only step, which always runs and may not be ignored', () => {
     expect(expression).toBeDefined();
     expect(job?.steps).toHaveLength(1);
     expect(step?.env?.['NEEDS']).toBe('${{ toJSON(needs) }}');
+    expect(step?.if).toBeUndefined();
     expect(step?.['continue-on-error']).toBeUndefined();
     expect(job?.['continue-on-error']).toBeUndefined();
   });
