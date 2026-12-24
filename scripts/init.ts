@@ -19,7 +19,7 @@ import { parseArgs } from 'node:util';
 
 import { collectAnswers, QUESTIONS, type Answers, type Prompt } from './init/answers.js';
 import { currentYear } from './init/clock.js';
-import { takeSignals } from './init/commands.js';
+import { inBatches, quoted, takeSignals } from './init/commands.js';
 import { parseObject, printJson, removeAt } from './init/json.js';
 import { isListed, OWN_FILES } from './init/manifest.js';
 import { compareTrees, planTree } from './init/plan.js';
@@ -50,13 +50,19 @@ const REBUILD: readonly (readonly string[])[] = [
   ['run', 'release-notes', 'changelog'],
   ['run', 'build'],
   ['run', 'api:update'],
-  ['run', 'format'],
 ];
 
+// Not `bun run format`: Prettier reads .gitignore only, and would rewrite a file that a person
+// keeps out of git with .git/info/exclude or a global ignore file.
+const FORMAT = ['x', 'prettier', '--write', '--ignore-unknown', '--log-level', 'warn'];
+
 // With the folder in it: both commands stop at the folder they are started in.
+const GIT = `git -C ${quoted(ROOT)}`;
+
+// `--staged` too, or a run that was staged with `git add` stays in the index.
 const UNDO = `To undo everything, with every other change made since init started:
-  git -C "${ROOT}" restore .
-  git -C "${ROOT}" clean -fd
+  ${GIT} restore --staged --worktree .
+  ${GIT} clean -fd
   bun install`;
 
 function readFlags() {
@@ -106,12 +112,12 @@ function assertFreshTemplate(): void {
   if (hidden.length === 0) return;
 
   // Two commands: one call with both flags would only clear the last one.
-  const files = hidden.map((path) => `"${path}"`).join(' ');
+  const files = hidden.map(quoted).join(' ');
 
   throw new Error(
     'git status does not look at some files, so an edit in them could be lost. Run both:\n' +
-      `  git -C "${ROOT}" update-index --no-skip-worktree -- ${files}\n` +
-      `  git -C "${ROOT}" update-index --no-assume-unchanged -- ${files}\n` +
+      `  ${GIT} update-index --no-skip-worktree -- ${files}\n` +
+      `  ${GIT} update-index --no-assume-unchanged -- ${files}\n` +
       'In a sparse checkout, run "git sparse-checkout disable" instead.',
   );
 }
@@ -190,6 +196,7 @@ function printPlan(
     console.log(`${title} ${paths.length} file(s):\n${paths.map((p) => `  ${p}`).join('\n')}\n`);
 
   console.log(`Then run:\n${REBUILD.map((args) => `  bun ${args.join(' ')}`).join('\n')}`);
+  console.log('Then format every file git knows.');
   console.log(`Then scan for leftovers, and delete:\n${OWN_FILES.map((p) => `  ${p}`).join('\n')}`);
 }
 
@@ -234,6 +241,9 @@ async function write(
     applyChanges(ROOT, after, compareTrees(before, after));
 
     for (const args of REBUILD) await commands.bun(args);
+
+    for (const paths of inBatches([...readTree(ROOT).keys()]))
+      await commands.bun([...FORMAT, ...paths], `${FORMAT.join(' ')} (${paths.length} files)`);
 
     if (lockfileVersion() !== lockfile)
       throw new Error(`bun ${process.versions['bun']} changed the format of bun.lock`);

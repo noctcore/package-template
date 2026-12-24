@@ -49,6 +49,24 @@ function run(cwd: string, command: string, ...args: string[]) {
   return { status, output: `${stdout}${stderr}` };
 }
 
+/** A command from the output of init, typed into the shell of the system. */
+function typed(cwd: string, command: string) {
+  const {
+    status: code,
+    stdout,
+    stderr,
+  } = spawnSync(command, {
+    cwd,
+    encoding: 'utf8',
+    shell: true,
+  });
+
+  return { status: code, output: `${stdout}${stderr}` };
+}
+
+const printedCommands = (output: string) =>
+  [...output.matchAll(/^ {2}(git -C .+)$/gmu)].map(([, command = '']) => command);
+
 const status = (root: string) => run(root, 'git', 'status', '--porcelain').output;
 
 /** A committed copy of the template, with some files changed or added. */
@@ -126,12 +144,17 @@ describe('before anything is written', () => {
   });
 
   test('files hidden from git status are refused, and the printed commands show them again', () => {
-    const hidden = copy();
+    // Everything a shell could read as its own. Windows allows none of it in a file name.
+    const odd =
+      process.platform === 'win32' ? 'a b & $HOME.txt' : 'a "b" `date` $HOME $(date) it\'s.txt';
+
+    const hidden = copy({ files: { [odd]: 'x' } });
 
     for (const [flag, path] of [
       ['--skip-worktree', 'README.md'],
       ['--assume-unchanged', 'README.md'],
       ['--assume-unchanged', 'SECURITY.md'],
+      ['--skip-worktree', odd],
     ] as const)
       expect(run(hidden, 'git', 'update-index', flag, path).status).toBe(0);
 
@@ -143,15 +166,11 @@ describe('before anything is written', () => {
     expect(code).toBe(1);
     expect(readFileSync(join(hidden, 'README.md'), 'utf8')).toBe('mine');
 
-    const commands = [...output.matchAll(/^ {2}git -C "(.+?)" (update-index .+)$/gmu)];
+    const commands = printedCommands(output);
 
     expect(commands).toHaveLength(2);
 
-    for (const [, folder = '', rest = ''] of commands) {
-      const args = rest.split(' ').map((arg) => arg.replaceAll('"', ''));
-
-      expect(run(hidden, 'git', '-C', folder, ...args)).toEqual({ status: 0, output: '' });
-    }
+    for (const command of commands) expect(typed(BASE, command)).toEqual({ status: 0, output: '' });
 
     expect(status(hidden)).toBe(' M README.md\n');
     run(hidden, 'git', 'commit', '--all', '--message', 'mine');
@@ -369,12 +388,13 @@ describe('work done while init is running', () => {
 
 /** Types the undo commands init printed, from a folder below the root. */
 function undoAsPrinted(root: string, output: string): void {
-  const commands = [...output.matchAll(/^ {2}git -C "(.+)" (.+)$/gmu)];
+  const commands = printedCommands(output);
 
-  expect(commands.map(([, , rest]) => rest)).toEqual(['restore .', 'clean -fd']);
+  expect(commands).toHaveLength(2);
+  expect(commands[0]).toEndWith(' restore --staged --worktree .');
+  expect(commands[1]).toEndWith(' clean -fd');
 
-  for (const [, folder = '', rest = ''] of commands)
-    expect(run(join(root, 'scripts'), 'git', '-C', folder, ...rest.split(' ')).status).toBe(0);
+  for (const command of commands) expect(typed(join(root, 'scripts'), command).status).toBe(0);
 }
 
 /** Exactly the committed template, without a folder that is no package. */
@@ -400,8 +420,29 @@ test('a leftover found after the rebuild keeps init, and the printed commands un
   expect(again.output).not.toContain('commit');
   expect(again.output).not.toContain('clean -fd');
 
+  // As a person may do before they read on.
+  run(root, 'git', 'add', '--all');
   undoAsPrinted(root, output);
   expectUndone(root);
+});
+
+test('a file that a person keeps out of git is not formatted', () => {
+  const ugly = '{"a":1,\n"b":2}';
+  const root = copy({ files: { 'mine.json': ugly } });
+  const globalIgnore = join(BASE, 'global-ignore');
+
+  writeFileSync(join(root, '.git/info/exclude'), 'local.json\n');
+  writeFileSync(globalIgnore, 'everywhere.json\n');
+  run(root, 'git', 'config', 'core.excludesFile', globalIgnore);
+
+  for (const path of ['local.json', 'everywhere.json']) writeFileSync(join(root, path), ugly);
+
+  expect(init(root).status).toBe(0);
+
+  for (const path of ['local.json', 'everywhere.json'])
+    expect([path, readFileSync(join(root, path), 'utf8')]).toEqual([path, ugly]);
+
+  expect(readFileSync(join(root, 'mine.json'), 'utf8')).toBe('{ "a": 1, "b": 2 }\n');
 });
 
 // Windows cannot send these signals to another process.

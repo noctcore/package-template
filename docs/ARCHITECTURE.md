@@ -113,14 +113,14 @@ Any number of packages named `tplpkg-<suffix>`. Each is a copy of `template/pack
    keeps the locked versions and drops what is no longer used, and `bun install --lockfile-only`,
    which sorts the new names.
 4. Rebuild what is generated: `bun run release-notes changelog`, `bun run build`,
-   `bun run api:update`, and last `bun run format`, because a name changes line lengths.
+   `bun run api:update`, and last format every file git knows, because a name changes line lengths.
 5. Scan every path and file. Only when nothing is left: delete `scripts/init.ts`, `scripts/init/`,
    `.github/workflows/template-init.yml` and the `init` script, and write `.noctcore/template.json`
    with the version of the template and the answers.
 
 Steps 1 to 3 are worked out in memory first, so `--dry-run` and a refused answer write nothing. A run
-that fails later prints the commands that undo it: `git restore .` and `git clean -fd`, both at the
-root, then `bun install`. They also drop every change a person made since init started writing.
+that fails later prints the commands that undo it: `git restore --staged --worktree .` and
+`git clean -fd`, both at the root, then `bun install`. They also drop every change a person made since init started writing.
 
 - **Before it writes:** init refuses a tree with changes, with files hidden by `git update-index`, or
   with a person's ignored file in a folder it moves or deletes, or where it wants to create a file. It
