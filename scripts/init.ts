@@ -38,6 +38,8 @@ import {
 // Without the slash at the end, which would escape the closing quote below on Windows.
 const ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/u, '');
 const RECORD = '.noctcore/template.json';
+/** There from the first write to the last, so a run that did not finish is recognised. */
+const STARTED = '.noctcore/init-started';
 /** Raised when a generated repository would need to do something to follow the template. */
 const TEMPLATE_VERSION = 1;
 
@@ -52,7 +54,7 @@ const REBUILD: readonly (readonly string[])[] = [
 ];
 
 // With the folder in it: both commands stop at the folder they are started in.
-const UNDO = `To undo everything:
+const UNDO = `To undo everything, with every other change made since init started:
   git -C "${ROOT}" restore .
   git -C "${ROOT}" clean -fd
   bun install`;
@@ -81,8 +83,14 @@ function printHelp(): void {
   for (const { flag, text } of QUESTIONS) console.log(`  --${flag.padEnd(12)} ${text}`);
 }
 
-/** Refuses a second run, and a tree in which a failed run could not be undone. */
+/** Refuses a second run, and a tree in which a person could lose work. */
 function assertFreshTemplate(): void {
+  if (existsSync(join(ROOT, STARTED)))
+    throw new Error(
+      'a run of init did not finish here. Undo that run first, with the commands it printed when ' +
+        'it stopped. If it printed none, "git show HEAD:docs/ARCHITECTURE.md" has them.',
+    );
+
   if (existsSync(join(ROOT, RECORD)))
     throw new Error(`init has already run here: ${RECORD} holds its answers`);
 
@@ -95,12 +103,52 @@ function assertFreshTemplate(): void {
 
   const hidden = hiddenFromStatus(ROOT);
 
-  if (hidden.length > 0)
+  if (hidden.length === 0) return;
+
+  // Two commands: one call with both flags would only clear the last one.
+  const files = hidden.map((path) => `"${path}"`).join(' ');
+
+  throw new Error(
+    'git status does not look at some files, so an edit in them could be lost. Run both:\n' +
+      `  git -C "${ROOT}" update-index --no-skip-worktree -- ${files}\n` +
+      `  git -C "${ROOT}" update-index --no-assume-unchanged -- ${files}\n` +
+      'In a sparse checkout, run "git sparse-checkout disable" instead.',
+  );
+}
+
+interface Template {
+  readonly tree: ReadonlyTree;
+  /** Build output in the folders init moves. It is deleted. */
+  readonly output: readonly string[];
+}
+
+/** Checks the tree and reads it, in one go. */
+function readTemplate(): Template {
+  assertFreshTemplate();
+
+  const tree = readTree(ROOT);
+  const { output, other } = ignoredFiles(ROOT, tree);
+
+  if (other.length > 0)
+    throw new Error(`git ignores these files, move them away first:\n${other.join('\n')}`);
+
+  return { tree, output };
+}
+
+/** The last look before the first write: the plan was made from exactly what is there. */
+function assertUnchanged(before: ReadonlyTree, after: ReadonlyTree): void {
+  const { removed, created, changed } = compareTrees(before, readTemplate().tree);
+  const moved = [...removed, ...created, ...changed];
+
+  if (moved.length > 0)
     throw new Error(
-      'git status does not look at these files, so an edit in them could be lost. Run ' +
-        '"git update-index --no-skip-worktree --no-assume-unchanged <file>" for each:\n' +
-        hidden.join('\n'),
+      `these files changed while init was running, start again:\n${moved.join('\n')}`,
     );
+
+  const taken = compareTrees(before, after).created.filter((path) => existsSync(join(ROOT, path)));
+
+  if (taken.length > 0)
+    throw new Error(`init would overwrite these files, move them away first:\n${taken.join('\n')}`);
 }
 
 async function askAnswers(flags: Readonly<Record<string, string | undefined>>): Promise<Answers> {
@@ -126,13 +174,18 @@ async function askAnswers(flags: Readonly<Record<string, string | undefined>>): 
   }
 }
 
-function printPlan(answers: Answers, { removed, created, changed }: Changes): void {
+function printPlan(
+  answers: Answers,
+  { removed, created, changed }: Changes,
+  output: readonly string[],
+): void {
   console.log(`\nAnswers:\n${printJson(answers)}`);
 
   for (const [title, paths] of Object.entries({
     Remove: removed,
     Create: created,
     Change: changed,
+    'Delete build output,': output,
   }))
     console.log(`${title} ${paths.length} file(s):\n${paths.map((p) => `  ${p}`).join('\n')}\n`);
 
@@ -176,6 +229,7 @@ async function write(
   const commands = takeSignals(ROOT);
 
   try {
+    writeFileSync(join(ROOT, STARTED), 'init has not finished\n');
     removeFiles(ROOT, output);
     applyChanges(ROOT, after, compareTrees(before, after));
 
@@ -193,6 +247,8 @@ async function write(
       ROOT,
       [...before.keys()].filter((path) => isListed(path, OWN_FILES)),
     );
+
+    removeFiles(ROOT, [STARTED]);
   } catch (error) {
     // git clean keeps ignored files, and a folder in packages/ with nothing but
     // build output in it breaks the scripts that list the packages.
@@ -211,22 +267,20 @@ async function main(): Promise<void> {
 
   if (help) return printHelp();
 
-  assertFreshTemplate();
-
-  const before = readTree(ROOT);
-  const { output, other } = ignoredFiles(ROOT, before);
-
-  if (other.length > 0)
-    throw new Error(`git ignores these files, move them away first:\n${other.join('\n')}`);
+  // Before the questions, so nobody answers them for nothing. Only the second
+  // look counts: the questions can stay open for hours while a person works.
+  readTemplate();
 
   const answers = await askAnswers(flags);
+  const { tree: before, output } = readTemplate();
   const after = planTree(before, answers, currentYear());
 
-  printPlan(answers, compareTrees(before, after));
+  printPlan(answers, compareTrees(before, after), output);
   assertClean(after);
 
   if (dryRun) return console.log('\nDry run: nothing was written.');
 
+  assertUnchanged(before, after);
   await write(answers, before, after, output);
 
   console.log(`\n@${answers.scope}/${answers.name} is ready. Review it with git status, then run:`);

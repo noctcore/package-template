@@ -17,6 +17,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { QUESTIONS } from './answers.js';
 import { FLAGS, template } from './support.js';
 import { applyChanges, ignoredFiles, readTree } from './tree.js';
 
@@ -124,19 +125,37 @@ describe('before anything is written', () => {
     }
   });
 
-  test.each(['skip-worktree', 'assume-unchanged'])('an edit hidden by --%s is refused', (flag) => {
+  test('files hidden from git status are refused, and the printed commands show them again', () => {
     const hidden = copy();
 
-    run(hidden, 'git', 'update-index', `--${flag}`, 'README.md');
+    for (const [flag, path] of [
+      ['--skip-worktree', 'README.md'],
+      ['--assume-unchanged', 'README.md'],
+      ['--assume-unchanged', 'SECURITY.md'],
+    ] as const)
+      expect(run(hidden, 'git', 'update-index', flag, path).status).toBe(0);
+
     writeFileSync(join(hidden, 'README.md'), 'mine');
     expect(status(hidden)).toBe('');
 
     const { status: code, output } = init(hidden);
 
-    expect(output).toContain('README.md');
-    expect(output).toContain('--no-skip-worktree');
     expect(code).toBe(1);
     expect(readFileSync(join(hidden, 'README.md'), 'utf8')).toBe('mine');
+
+    const commands = [...output.matchAll(/^ {2}git -C "(.+?)" (update-index .+)$/gmu)];
+
+    expect(commands).toHaveLength(2);
+
+    for (const [, folder = '', rest = ''] of commands) {
+      const args = rest.split(' ').map((arg) => arg.replaceAll('"', ''));
+
+      expect(run(hidden, 'git', '-C', folder, ...args)).toEqual({ status: 0, output: '' });
+    }
+
+    expect(status(hidden)).toBe(' M README.md\n');
+    run(hidden, 'git', 'commit', '--all', '--message', 'mine');
+    expect(init(hidden, {}, '--dry-run').status).toBe(0);
   });
 
   test.each([
@@ -196,6 +215,8 @@ test('a run ends with the package only, and cannot run twice', () => {
     answers: { name: 'rate-limit', extras: ['testing', 'cli'], services: ['redis', 'postgres'] },
   });
 
+  expect(existsSync(join(root, '.noctcore/init-started'))).toBe(false);
+
   // CI of the new repository refreshes the lockfile and fails on any difference.
   const lock = readFileSync(join(root, 'bun.lock'), 'utf8');
 
@@ -228,6 +249,124 @@ test('a run ends with the package only, and cannot run twice', () => {
   expect(second.status).toBe(1);
 });
 
+describe('work done while init is running', () => {
+  /** An edit, a new file and an ignored file, the way a person makes them. */
+  const WORK = { 'README.md': 'mine', 'notes.txt': 'mine', 'packages/tplpkg/.env': 'MINE=1' };
+
+  const work = (root: string, paths: readonly string[] = Object.keys(WORK)) => {
+    for (const [path, content] of Object.entries(WORK))
+      if (paths.includes(path)) writeFileSync(join(root, path), content);
+  };
+
+  function expectKept(root: string, paths: readonly string[] = Object.keys(WORK)): void {
+    const kept = Object.entries(WORK).filter(([path]) => paths.includes(path));
+
+    for (const [path, content] of kept)
+      expect(readFileSync(join(root, path), 'utf8')).toBe(content);
+
+    expect(readdirSync(join(root, 'packages'))).toEqual(['tplpkg']);
+    expect(existsSync(join(root, '.noctcore/init-started'))).toBe(false);
+  }
+
+  // Bun has no pseudo terminal on Windows.
+  test.skipIf(process.platform === 'win32').each([Object.keys(WORK), ['packages/tplpkg/.env']])(
+    'between two answers is kept, and init refuses: %s %s %s',
+    async (...paths) => {
+      const root = copy();
+      const answers = Object.values(FLAGS);
+      const seen = new TextDecoder();
+      let output = '';
+      let asked = 0;
+
+      const child = Bun.spawn([process.execPath, 'scripts/init.ts'], {
+        cwd: root,
+        terminal: {
+          data(terminal, chunk) {
+            output += seen.decode(chunk, { stream: true });
+
+            const prompt = QUESTIONS[asked]?.text;
+
+            if (prompt === undefined || !output.includes(prompt)) return;
+            if (asked === 3) work(root, paths);
+
+            terminal.write(`${answers[asked]}\r`);
+            asked += 1;
+          },
+        },
+      });
+
+      expect(await child.exited).toBe(1);
+      expect(asked).toBe(QUESTIONS.length);
+
+      expect(output).toContain(`\ninit: `);
+      expect(output).toContain(paths[0] ?? '');
+
+      expectKept(root, paths);
+    },
+  );
+
+  // Runs `change` when init has printed its plan, just before the last look.
+  const atThePlan = (root: string, change: string) => {
+    const hook = join(BASE, 'hook.ts');
+
+    writeFileSync(
+      hook,
+      "import { spawnSync } from 'node:child_process';\n" +
+        "import { mkdirSync, writeFileSync } from 'node:fs';\n" +
+        'const { log } = console;\n' +
+        'console.log = (...args) => {\n' +
+        '  log(...args);\n' +
+        `  if (String(args[0]).startsWith('Then run:')) { ${change} }\n` +
+        '};\n',
+    );
+
+    const args = Object.entries(FLAGS).map(([flag, value]) => `--${flag}=${value}`);
+
+    return run(root, process.execPath, '--preload', hook, 'scripts/init.ts', ...args);
+  };
+
+  test.each(Object.entries(WORK))(
+    'between the plan and the first write is kept: %s',
+    (path, content) => {
+      const root = copy();
+      const { status: code, output } = atThePlan(root, `writeFileSync('${path}', '${content}');`);
+
+      expect(output).toContain(path);
+      expect(code).toBe(1);
+      expectKept(root, [path]);
+    },
+  );
+
+  test('a commit made after the plan is kept', () => {
+    const root = copy();
+
+    const { status: code, output } = atThePlan(
+      root,
+      "writeFileSync('README.md', 'mine'); spawnSync('git', ['commit', '-qam', 'mine']);",
+    );
+
+    expect(output).toContain('these files changed while init was running, start again:\nREADME.md');
+    expect(code).toBe(1);
+    expect(status(root)).toBe('');
+    expectKept(root, ['README.md']);
+  });
+
+  test('an ignored file where init wants to create one is kept', () => {
+    const root = copy({ files: { 'docs/tplpkg.md': 'x', '.gitignore': 'docs/rate-limit.md\n' } });
+
+    writeFileSync(join(root, 'docs/rate-limit.md'), 'mine');
+
+    const { status: code, output } = init(root);
+
+    expect(output).toContain(
+      'init would overwrite these files, move them away first:\ndocs/rate-limit.md',
+    );
+
+    expect(code).toBe(1);
+    expect(readFileSync(join(root, 'docs/rate-limit.md'), 'utf8')).toBe('mine');
+  });
+});
+
 /** Types the undo commands init printed, from a folder below the root. */
 function undoAsPrinted(root: string, output: string): void {
   const commands = [...output.matchAll(/^ {2}git -C "(.+)" (.+)$/gmu)];
@@ -254,11 +393,11 @@ test('a leftover found after the rebuild keeps init, and the printed commands un
   expect(existsSync(join(root, 'scripts/init.ts'))).toBe(true);
   expect(existsSync(join(root, '.noctcore/template.json'))).toBe(false);
 
-  // The changes of the failed run may be mixed with a person's: no undo is offered.
+  // Nobody is told to commit the half, or to delete what may be a person's.
   const again = init(root);
 
-  expect(again.output).toContain('commit these changes first');
-  expect(again.output).not.toContain('git clean');
+  expect(again.output).toContain('a run of init did not finish here');
+  expect(again.output).not.toContain('commit');
   expect(again.output).not.toContain('clean -fd');
 
   undoAsPrinted(root, output);
