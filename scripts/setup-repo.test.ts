@@ -1104,7 +1104,7 @@ describe('.github/settings', () => {
     expect(required.filter((context) => !produced.includes(context))).toEqual([]);
   });
 
-  test('lists every label the labeler, the issue forms and Dependabot use', () => {
+  test('lists every label in use, and RELEASING.md lists the same ones', () => {
     const labels = readSettings(ROOT, readPackages(ROOT)).labels.map((label) => label.name);
 
     const forms = readdirSync(join(ROOT, '.github', 'ISSUE_TEMPLATE')).flatMap((file) => {
@@ -1123,18 +1123,16 @@ describe('.github/settings', () => {
     const step =
       /^\d+\. Create the labels[\s\S]*?(?=^\d+\. )/mu.exec(read('RELEASING.md'))?.[0] ?? '';
 
+    // There is one `pkg:` label per package, and the step names one as an example.
+    const fixed = (name: string) => !name.startsWith('pkg:') && !name.startsWith('.');
     const documented = [...step.matchAll(/`([^`]+)`/gu)].map((match) => match[1] ?? '');
 
-    const used = [
-      ...forms,
-      ...labeler,
-      ...dependabot.updates.flatMap((update) => update.labels),
-      ...documented.filter((name) => !name.startsWith('pkg:') && !name.startsWith('.')),
-    ];
+    const used = [...forms, ...labeler, ...dependabot.updates.flatMap((update) => update.labels)];
 
     expect(documented).toContain('release');
 
     expect(used.filter((label) => !labels.includes(label))).toEqual([]);
+    expect(documented.filter(fixed).sort()).toEqual(labels.filter(fixed).sort());
   });
 });
 
