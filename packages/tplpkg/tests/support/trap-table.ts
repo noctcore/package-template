@@ -2,14 +2,16 @@
  * Compares TRAPS.md with the files beside it.
  *
  * The trap: a check that only looks at the lines it can parse passes over a
- * row with a typo, and the trap behind it quietly loses its test. So every
- * line after the table's header and every file has to match the strict form.
+ * row with a typo, and the trap behind it quietly loses its test. So the
+ * header and the line under it are fixed, no row may stand above them, and every
+ * line after them and every file has to match the strict form.
  */
 const ROW =
   /^\| T(\d+) \| (.+) \| (.+) \| \[(T\d{2,}-[a-z0-9-]+)\]\(\4\.test\.ts\) \|(?: .+)? \|$/u;
 
 const FILE = /^T(\d{2,})-[a-z0-9-]+\.test\.ts$/u;
 const TABLE_HEAD = '| ID | Trap | Stopped by | Test | Also covered by |';
+const TABLE_RULE = '|---|---|---|---|---|';
 
 /** The docs page of the trap, or TRAPS.md in a repository without a docs site. */
 const LEARN = /^https:\/\/\S+(?:\/learn\/traps\/#t(\d+)|\/tests\/traps\/TRAPS\.md)$/u;
@@ -28,8 +30,16 @@ export function trapTableProblems(table: string, files: ReadonlyMap<string, stri
 
   if (head === -1) return [`no table with the header ${TABLE_HEAD}`];
 
-  // The table ends the file. The header and the line under it are the only two skipped.
-  for (const [index, line] of lines.slice(head + 2).entries()) {
+  for (const line of lines.slice(0, head)) {
+    if (line.includes('|')) problems.push(`row above the table's header: ${line}`);
+  }
+
+  const ruled = lines[head + 1] === TABLE_RULE;
+
+  if (!ruled) problems.push(`the line under the header is not ${TABLE_RULE}`);
+
+  // The table ends the file.
+  for (const [index, line] of lines.slice(head + (ruled ? 2 : 1)).entries()) {
     const [, id = '', trap = '', stoppedBy = '', name = ''] = ROW.exec(line) ?? [];
 
     if (id === '') {

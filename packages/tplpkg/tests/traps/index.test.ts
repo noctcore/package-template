@@ -62,6 +62,20 @@ describe('trap table check', () => {
     expect(check(rows, [name, content])).toContain(problem);
   });
 
+  it('refuses a row in place of the line under the header', () => {
+    const [header = ''] = HEAD.split('\n');
+
+    expect(trapTableProblems(`${header}\n${ROW}`, new Map([[NAME, text()]]))).toEqual([
+      'the line under the header is not |---|---|---|---|---|',
+    ]);
+  });
+
+  it.each([ROW, ROW.slice(2)])('refuses the row %s above the header', (row) => {
+    expect(trapTableProblems(`${row}\n${HEAD}${ROW}`, new Map([[NAME, text()]]))).toEqual([
+      `row above the table's header: ${row}`,
+    ]);
+  });
+
   it('refuses a table without its header', () => {
     expect(trapTableProblems(ROW, new Map([[NAME, text()]]))).toHaveLength(1);
   });
