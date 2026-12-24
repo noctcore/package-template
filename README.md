@@ -40,7 +40,7 @@ From a terminal, with the folder name you want:
 ```sh
 bun create noctcore/package-template rate-limit
 cd rate-limit
-git branch -M main
+git branch -m main
 bun run init
 ```
 
@@ -51,7 +51,7 @@ no such script.
 Or press **Use this template** on GitHub, clone the new repository, and run init in it:
 
 ```sh
-git branch -M main
+git branch -m main
 bun run init
 ```
 
