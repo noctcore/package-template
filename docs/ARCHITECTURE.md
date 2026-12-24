@@ -54,7 +54,7 @@ comments, so JSON files are edited as data; a dependency object left empty is re
 | `postgres` | services include Postgres | `src/postgres.ts`, `tests/integration/postgres.int.test.ts` | `exports["./postgres"]`, `pg` and `@types/pg` in `devDependencies` |
 | `docs` | a docs site is wanted | `site/`, `.github/workflows/docs.yml`, `scripts/docs-workflow.test.ts` | the `site` workspace and the `docs:*` scripts in the root `package.json` |
 | `no-docs` | `docs` is off | | |
-| `noctcore` | the profile is `noctcore`, not `neutral` | | |
+| `noctcore` | the profile is `noctcore`, not `neutral` | `site/src/styles/tokens.noctcore.css` | `@fontsource-variable/manrope` and `@fontsource/dm-mono` in `dependencies` of `site/package.json` |
 
 **No service at all** also removes `docker-compose.yml`, `.env.example`,
 `vitest.integration.config.ts`, `tests/integration/`, `tests/support/services.ts`, the
