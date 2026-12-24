@@ -92,6 +92,7 @@ export function renderBlock(source: string): string {
 export function renderInline(source: string): string {
   const tree = markdownToHast(source) as unknown as Node;
   const blocks = (tree.children ?? []).flatMap(clean);
+
   const children = blocks.flatMap((block) =>
     block.type === 'element' && block.tagName === 'p' ? (block.children ?? []) : [block],
   );

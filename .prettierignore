@@ -7,7 +7,5 @@ api
 .changeset/*.md
 # Docs prose is wrapped by hand.
 **/*.md
-# tpl:if docs
-# The docs site has its own Astro tooling.
-site
-# tpl:end
+# Prettier formats no .astro file without a plugin, so those of the docs site are skipped.
+**/*.astro

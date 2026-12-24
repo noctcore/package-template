@@ -95,7 +95,11 @@ describe('Markdown rendering', () => {
   it('drops a link target that is not http(s), mailto, a path or a fragment', () => {
     expect(renderInline('[x](javascript:alert(1))')).toBe('<a>x</a>');
     expect(renderInline('[x](//evil.example/)')).toBe('<a>x</a>');
-    expect(renderInline('[x](https://example.com/a)')).toBe('<a href="https://example.com/a">x</a>');
+
+    expect(renderInline('[x](https://example.com/a)')).toBe(
+      '<a href="https://example.com/a">x</a>',
+    );
+
     expect(renderInline('[x](/learn/traps/#t1)')).toBe('<a href="/learn/traps/#t1">x</a>');
   });
 
