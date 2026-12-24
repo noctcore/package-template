@@ -11,7 +11,6 @@
  * nothing but Bun and Node, so it runs before the first `bun install`.
  * docs/ARCHITECTURE.md describes what it does to the files.
  */
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -20,12 +19,14 @@ import { parseArgs } from 'node:util';
 
 import { collectAnswers, QUESTIONS, type Answers, type Prompt } from './init/answers.js';
 import { currentYear } from './init/clock.js';
+import { takeSignals } from './init/commands.js';
 import { parseObject, printJson, removeAt } from './init/json.js';
-import { OWN_FILES } from './init/manifest.js';
+import { isListed, OWN_FILES } from './init/manifest.js';
 import { compareTrees, planTree } from './init/plan.js';
 import { leftovers } from './init/scan.js';
 import {
   applyChanges,
+  hiddenFromStatus,
   ignoredFiles,
   readTree,
   removeFiles,
@@ -34,7 +35,8 @@ import {
   type ReadonlyTree,
 } from './init/tree.js';
 
-const ROOT = fileURLToPath(new URL('../', import.meta.url));
+// Without the slash at the end, which would escape the closing quote below on Windows.
+const ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/u, '');
 const RECORD = '.noctcore/template.json';
 /** Raised when a generated repository would need to do something to follow the template. */
 const TEMPLATE_VERSION = 1;
@@ -49,7 +51,11 @@ const REBUILD: readonly (readonly string[])[] = [
   ['run', 'format'],
 ];
 
-const UNDO = 'To undo everything: git restore . && git clean -fd';
+// With the folder in it: both commands stop at the folder they are started in.
+const UNDO = `To undo everything:
+  git -C "${ROOT}" restore .
+  git -C "${ROOT}" clean -fd
+  bun install`;
 
 function readFlags() {
   const { values } = parseArgs({
@@ -75,17 +81,26 @@ function printHelp(): void {
   for (const { flag, text } of QUESTIONS) console.log(`  --${flag.padEnd(12)} ${text}`);
 }
 
-/** Refuses a tree that a failed run could not be undone in, and a second run. */
+/** Refuses a second run, and a tree in which a failed run could not be undone. */
 function assertFreshTemplate(): void {
-  const { name } = parseObject('package.json', readFileSync(join(ROOT, 'package.json'), 'utf8'));
-
-  if (existsSync(join(ROOT, RECORD)) || name !== '@tplscope/tplpkg-repo')
-    throw new Error(`init has already run here. If that run failed, start over. ${UNDO}`);
+  if (existsSync(join(ROOT, RECORD)))
+    throw new Error(`init has already run here: ${RECORD} holds its answers`);
 
   const dirty = uncommitted(ROOT);
 
   if (dirty.length > 0)
-    throw new Error(`commit or remove these changes first:\n${dirty.join('\n')}`);
+    throw new Error(
+      `commit these changes first, so that a failed run can be undone:\n${dirty.join('\n')}`,
+    );
+
+  const hidden = hiddenFromStatus(ROOT);
+
+  if (hidden.length > 0)
+    throw new Error(
+      'git status does not look at these files, so an edit in them could be lost. Run ' +
+        '"git update-index --no-skip-worktree --no-assume-unchanged <file>" for each:\n' +
+        hidden.join('\n'),
+    );
 }
 
 async function askAnswers(flags: Readonly<Record<string, string | undefined>>): Promise<Answers> {
@@ -125,14 +140,6 @@ function printPlan(answers: Answers, { removed, created, changed }: Changes): vo
   console.log(`Then scan for leftovers, and delete:\n${OWN_FILES.map((p) => `  ${p}`).join('\n')}`);
 }
 
-function bun(args: readonly string[]): void {
-  console.log(`\n$ bun ${args.join(' ')}`);
-
-  const { status } = spawnSync(process.execPath, args, { cwd: ROOT, stdio: 'inherit' });
-
-  if (status !== 0) throw new Error(`bun ${args.join(' ')} failed`);
-}
-
 const lockfileVersion = () =>
   /"lockfileVersion": \d+/u.exec(readFileSync(join(ROOT, 'bun.lock'), 'utf8'))?.[0];
 
@@ -143,8 +150,8 @@ function assertClean(tree: ReadonlyTree): void {
     throw new Error(`${hits.length} leftover(s) of the template:\n${hits.join('\n')}`);
 }
 
-/** Removes the init script and records the answers. Only after a clean scan. */
-function finish(answers: Answers): void {
+/** Removes the init command and records the answers. Only after a clean scan. */
+function recordAnswers(answers: Answers): void {
   const manifest = parseObject('package.json', readFileSync(join(ROOT, 'package.json'), 'utf8'));
   const withoutInit = removeAt(manifest, ['scripts', 'init']);
 
@@ -157,25 +164,35 @@ function finish(answers: Answers): void {
     join(ROOT, RECORD),
     printJson({ template: 'noctcore/package-template', version: TEMPLATE_VERSION, answers }),
   );
-
-  bun(['x', 'prettier', '--write', 'package.json', RECORD]);
-  removeFiles(ROOT, OWN_FILES);
 }
 
-function write(answers: Answers, after: ReadonlyTree, changes: Changes, output: readonly string[]) {
+async function write(
+  answers: Answers,
+  before: ReadonlyTree,
+  after: ReadonlyTree,
+  output: readonly string[],
+): Promise<void> {
   const lockfile = lockfileVersion();
+  const commands = takeSignals(ROOT);
 
   try {
     removeFiles(ROOT, output);
-    applyChanges(ROOT, after, changes);
+    applyChanges(ROOT, after, compareTrees(before, after));
 
-    for (const args of REBUILD) bun(args);
+    for (const args of REBUILD) await commands.bun(args);
 
     if (lockfileVersion() !== lockfile)
       throw new Error(`bun ${process.versions['bun']} changed the format of bun.lock`);
 
     assertClean(readTree(ROOT));
-    finish(answers);
+    recordAnswers(answers);
+    await commands.bun(['x', 'prettier', '--write', 'package.json', RECORD]);
+
+    // Its own files one by one: nothing else that is in the folder by now.
+    removeFiles(
+      ROOT,
+      [...before.keys()].filter((path) => isListed(path, OWN_FILES)),
+    );
   } catch (error) {
     // git clean keeps ignored files, and a folder in packages/ with nothing but
     // build output in it breaks the scripts that list the packages.
@@ -184,6 +201,8 @@ function write(answers: Answers, after: ReadonlyTree, changes: Changes, output: 
     throw new Error(`${error instanceof Error ? error.message : String(error)}\n\n${UNDO}`, {
       cause: error,
     });
+  } finally {
+    commands.release();
   }
 }
 
@@ -202,14 +221,13 @@ async function main(): Promise<void> {
 
   const answers = await askAnswers(flags);
   const after = planTree(before, answers, currentYear());
-  const changes = compareTrees(before, after);
 
-  printPlan(answers, changes);
+  printPlan(answers, compareTrees(before, after));
   assertClean(after);
 
   if (dryRun) return console.log('\nDry run: nothing was written.');
 
-  write(answers, after, changes, output);
+  await write(answers, before, after, output);
 
   console.log(`\n@${answers.scope}/${answers.name} is ready. Review it with git status, then run:`);
   console.log('  bun run gate');

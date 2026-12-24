@@ -11,7 +11,8 @@ type Problem = string | undefined;
 
 const PACKAGE_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 const SCOPE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
-const LOGIN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/iu;
+// A managed account ends in an underscore and the short code of its enterprise.
+const LOGIN = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:_[a-z0-9]+)?$/iu;
 const HOST = /^[a-z0-9]+(?:[.-][a-z0-9]+)*(?::\d{1,5})?$/iu;
 const URL_SEGMENT = /^[\w~-][\w.~-]*$/u;
 

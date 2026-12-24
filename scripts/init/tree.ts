@@ -59,6 +59,17 @@ export function uncommitted(root: string): readonly string[] {
     .filter((line) => line !== '');
 }
 
+/**
+ * Files git was told to look away from (`--skip-worktree`, `--assume-unchanged`).
+ * `git status` never lists an edit in one, and `git restore` may not undo it.
+ */
+export function hiddenFromStatus(root: string): readonly string[] {
+  return git(root, ['ls-files', '-v', '-z'])
+    .split('\0')
+    .filter((entry) => /^[a-zS] /u.test(entry))
+    .map((entry) => entry.slice(2));
+}
+
 /** Every file git knows or would add. Ignored files are build output and stay out. */
 export function readTree(root: string): Tree {
   const paths = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'])
@@ -84,25 +95,30 @@ export interface Ignored {
 }
 
 /**
- * The files git ignores in the folders init moves. Build output can go: left
- * behind, it would keep `packages/tplpkg/` alive as a package without a
+ * The files git ignores in the folders init moves or deletes. Build output can
+ * go: left behind, it would keep `packages/tplpkg/` alive as a package without a
  * manifest. Anything else belongs to a person.
  */
 export function ignoredFiles(root: string, tracked: ReadonlyTree): Ignored {
   const output: string[] = [];
   const other: string[] = [];
 
+  const holdsTracked = (path: string) =>
+    [...tracked.keys()].some((file) => file === path || file.startsWith(`${path}/`));
+
   const walk = (folder: string): void => {
     for (const entry of readdirSync(join(root, folder), { withFileTypes: true })) {
       const path = `${folder}/${entry.name}`;
 
-      if (BUILD_OUTPUT.test(entry.name) || path === GENERATED_DOCS) output.push(path);
+      const generated = BUILD_OUTPUT.test(entry.name) || path === GENERATED_DOCS;
+
+      if (generated && !holdsTracked(path)) output.push(path);
       else if (entry.isDirectory()) walk(path);
       else if (!tracked.has(path)) other.push(path);
     }
   };
 
-  for (const folder of ['packages', 'template', 'site'])
+  for (const folder of ['packages', 'template', 'site', 'scripts/init'])
     if (existsSync(join(root, folder))) walk(folder);
 
   return { output, other };

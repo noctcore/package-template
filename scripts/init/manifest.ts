@@ -30,8 +30,8 @@ export interface Removal {
   /** Files, and folders with a slash at the end. */
   readonly files: readonly string[];
   readonly json: readonly (readonly [file: string, path: JsonPath])[];
-  /** Nothing to remove is fine: the part may not be in the template at all. */
-  readonly optional?: boolean;
+  /** Skipped when the template has no file in this folder. Everything else has to be there. */
+  readonly partOf?: string;
 }
 
 const ALWAYS: Removal = {
@@ -75,21 +75,36 @@ const NO_SERVICES: Removal = {
 };
 
 const NO_DOCS: Removal = {
-  files: ['site/', '.github/workflows/docs.yml'],
+  files: ['.github/workflows/docs.yml', 'scripts/docs-workflow.test.ts'],
+  json: [],
+};
+
+const NO_SITE: Removal = {
+  files: ['site/'],
   json: [
     ['package.json', ['workspaces', 'site']],
     ['package.json', ['scripts', 'docs:*']],
   ],
-  optional: true,
+  partOf: 'site/',
 };
 
-export function removalsFor({ services, docs }: Answers): readonly Removal[] {
+const NO_NOCTCORE_LOOK: Removal = {
+  files: ['site/src/styles/tokens.noctcore.css'],
+  json: [
+    ['site/package.json', ['dependencies', '@fontsource-variable/manrope']],
+    ['site/package.json', ['dependencies', '@fontsource/dm-mono']],
+  ],
+  partOf: 'site/',
+};
+
+export function removalsFor({ services, docs, profile }: Answers): readonly Removal[] {
   return [
     ALWAYS,
     ...(services.includes('redis') ? [] : [NO_REDIS]),
     ...(services.includes('postgres') ? [] : [NO_POSTGRES]),
     ...(services.length === 0 ? [NO_SERVICES] : []),
-    ...(docs === null ? [NO_DOCS] : []),
+    ...(docs === null ? [NO_DOCS, NO_SITE] : []),
+    ...(profile === 'neutral' ? [NO_NOCTCORE_LOOK] : []),
   ];
 }
 

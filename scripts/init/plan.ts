@@ -17,6 +17,9 @@ import {
 } from './placeholders.js';
 import { textOf, type Changes, type ReadonlyTree, type Tree } from './tree.js';
 
+/** The name of the root package. `bun create` puts the name of the new folder there. */
+const ROOT_NAME = '@tplscope/tplpkg-repo';
+
 const TRAP_TEST = /^packages\/tplpkg\/tests\/traps\/T\d+[^/]*\.test\.ts$/u;
 const TRAP_TABLE = `${REPOSITORY_URL}/blob/main/packages/tplpkg/tests/traps/TRAPS.md`;
 
@@ -26,24 +29,27 @@ function edit(tree: Tree, path: string, change: (text: string) => string): void 
 }
 
 function dropFilesAndKeys(tree: Tree, answers: Answers): void {
-  const removals = removalsFor(answers);
+  const removals = removalsFor(answers).filter(
+    ({ partOf }) =>
+      partOf === undefined || [...tree.keys()].some((path) => path.startsWith(partOf)),
+  );
 
   // JSON first, then files: every entry is checked against the whole template.
-  for (const { json, optional } of removals)
+  for (const { json } of removals)
     for (const [path, key] of json)
       edit(tree, path, (text) => {
         const left = removeAt(parseObject(path, text), key);
 
-        if (!left && !optional) throw new Error(`${path}: nothing at ${key.join(' > ')}`);
+        if (!left) throw new Error(`${path}: nothing at ${key.join(' > ')}`);
 
-        return left ? printJson(left) : text;
+        return printJson(left);
       });
 
-  const doomed = removals.flatMap(({ files, optional }) =>
+  const doomed = removals.flatMap(({ files }) =>
     files.map((entry) => {
       const paths = [...tree.keys()].filter((path) => isListed(path, [entry]));
 
-      if (paths.length === 0 && !optional) throw new Error(`${entry} is missing`);
+      if (paths.length === 0) throw new Error(`${entry} is missing`);
 
       return paths;
     }),
@@ -52,8 +58,8 @@ function dropFilesAndKeys(tree: Tree, answers: Answers): void {
   for (const path of doomed.flat()) tree.delete(path);
 }
 
-/** Drops every `bun run <script>` step of the gate whose script is gone. */
-function trimGate(tree: Tree): void {
+/** Names the root package, and drops every `bun run <script>` step of the gate whose script is gone. */
+function editRoot(tree: Tree): void {
   edit(tree, 'package.json', (text) => {
     const manifest = parseObject('package.json', text);
     const scripts = manifest['scripts'] as Record<string, string>;
@@ -64,7 +70,11 @@ function trimGate(tree: Tree): void {
       return script === undefined || script in scripts;
     });
 
-    return printJson({ ...manifest, scripts: { ...scripts, gate: gate.join(' && ') } });
+    return printJson({
+      ...manifest,
+      name: ROOT_NAME,
+      scripts: { ...scripts, gate: gate.join(' && ') },
+    });
   });
 }
 
@@ -103,7 +113,7 @@ export function planTree(template: ReadonlyTree, answers: Answers, year: number)
   tree.set('README.md', readme);
   tree.set('LICENSE', licence);
   dropFilesAndKeys(tree, answers);
-  trimGate(tree);
+  editRoot(tree);
   listExtras(tree, answers.extras);
 
   const on = optionsFor(answers);
