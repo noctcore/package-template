@@ -85,6 +85,13 @@ h1#_top {
   box-decoration-break: clone;
 }
 
+/* Without a pointer that hovers, the copy button always shows, so the code leaves room for it. */
+@media (hover: none) {
+  .sl-markdown-content .expressive-code .ec-line .code {
+    padding-inline-end: 3.5rem;
+  }
+}
+
 /* Sidebar: the current page has a tinted ground and more weight. */
 .sidebar-content a[aria-current='page'],
 .sidebar-content a[aria-current='page']:is(:hover, :focus) {

@@ -103,10 +103,18 @@
 
 /* Last in its line, so it covers nothing, and a hidden one leaves no gap. */
 .cl .cl-anchor {
+  position: relative;
   padding-inline: 0.35rem;
   color: var(--docs-muted);
   font-weight: 400;
   text-decoration: none;
+}
+
+/* A larger target that does not move the line. */
+.cl .cl-anchor::after {
+  position: absolute;
+  inset: -0.6rem;
+  content: '';
 }
 
 @media (hover: hover) {
