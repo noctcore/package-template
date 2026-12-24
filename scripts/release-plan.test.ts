@@ -250,6 +250,29 @@ describe('planRelease', () => {
     expect(calls).toEqual([]);
   });
 
+  test('says so when every package is private, on both paths', () => {
+    const hidden = { ...core, private: true };
+
+    for (const files of [[], ['quiet-owls-sing.md']]) {
+      const lines: string[] = [];
+
+      planRelease(tree(files, [hidden]), registry([]).run, (line) => lines.push(line));
+
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toStartWith('::notice::every package is private');
+    }
+  });
+
+  test('gives no notice while a package is public', () => {
+    const lines: string[] = [];
+    const { run } = registry(['@acme/limits@0.12.0']);
+    const root = tree([], [core, { ...adapter, private: true }]);
+
+    planRelease(root, run, (line) => lines.push(line));
+
+    expect(lines).toEqual([]);
+  });
+
   test('a private package is never asked for', () => {
     const { run, calls } = registry(['@acme/limits@0.12.0']);
     const hidden: Manifest = { name: '@acme/internal', version: '0.0.0', private: true };
@@ -433,7 +456,8 @@ interface Job {
   needs?: string;
   environment?: unknown;
   permissions?: unknown;
-  steps: { id?: string; if?: string; run?: string }[];
+  'continue-on-error'?: unknown;
+  steps: { id?: string; if?: string; run?: string; 'continue-on-error'?: unknown }[];
 }
 
 interface Workflow {
@@ -506,6 +530,9 @@ describe('release.yml guards the approval', () => {
     );
 
     expect(plan?.permissions).toEqual({ actions: 'read', contents: 'read' });
+    // A check that may fail without failing the job lets publish start anyway.
+    expect(step?.['continue-on-error']).toBeUndefined();
+    expect(plan?.['continue-on-error']).toBeUndefined();
 
     expect(step?.if?.trim()).toBe(
       "steps.plan.outputs.changesets == 'false' && " +
