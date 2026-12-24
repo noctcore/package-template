@@ -1,0 +1,54 @@
+/*
+ * The noctcore profile: the shared night and paper palette, loaded after tokens.css. It sets
+ * every colour again, so no neutral one shows through.
+ *   paper #F6F5F1  ink #202B39  blue #355E87  night #17212D  pale blue #AAC8E2
+ */
+@import '@fontsource-variable/manrope';
+@import '@fontsource/dm-mono/400.css';
+@import '@fontsource/dm-mono/500.css';
+
+:root {
+  --docs-font: 'Manrope Variable', var(--sl-font-system);
+  --docs-font-mono: 'DM Mono', var(--sl-font-system-mono);
+  --docs-heading-weight: 720;
+  --docs-heading-tracking: -0.025em;
+  --docs-radius: 4px;
+
+  --docs-bg: oklch(0.244 0.027 253);
+  --docs-surface: oklch(0.285 0.03 253);
+  --docs-code-bg: oklch(0.205 0.024 254);
+
+  --docs-line: oklch(0.36 0.03 252);
+  --docs-control: oklch(0.62 0.028 250);
+
+  --docs-strong: oklch(0.965 0.006 95);
+  --docs-text: oklch(0.89 0.012 245);
+  --docs-muted: oklch(0.74 0.024 248);
+
+  --docs-accent: oklch(0.819 0.049 245);
+  --docs-accent-hover: oklch(0.9 0.035 245);
+  --docs-selected: oklch(0.34 0.05 250);
+
+  --docs-caution: oklch(0.84 0.115 82);
+  --docs-caution-bg: oklch(0.285 0.035 75);
+}
+
+:root[data-theme='light'] {
+  --docs-bg: oklch(0.97 0.005 95);
+  --docs-surface: oklch(0.945 0.007 95);
+  --docs-code-bg: oklch(0.952 0.006 95);
+
+  --docs-line: oklch(0.87 0.01 95);
+  --docs-control: oklch(0.58 0.02 255);
+
+  --docs-strong: oklch(0.285 0.03 255);
+  --docs-text: oklch(0.32 0.03 255);
+  --docs-muted: oklch(0.47 0.025 255);
+
+  --docs-accent: oklch(0.471 0.081 250);
+  --docs-accent-hover: oklch(0.4 0.075 250);
+  --docs-selected: oklch(0.91 0.03 245);
+
+  --docs-caution: oklch(0.48 0.1 72);
+  --docs-caution-bg: oklch(0.955 0.03 88);
+}

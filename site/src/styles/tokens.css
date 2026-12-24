@@ -1,0 +1,55 @@
+/*
+ * Every colour, font and shape the site uses. Restyle the site here.
+ *
+ * Night is in :root and day under [data-theme='light'], as Starlight expects. scripts/contrast.ts
+ * holds each colour to WCAG AA on every ground it is used on, so a new colour is added there too.
+ */
+:root {
+  --docs-font: var(--sl-font-system);
+  --docs-font-mono: var(--sl-font-system-mono);
+  --docs-heading-weight: 650;
+  --docs-heading-tracking: -0.015em;
+  --docs-radius: 6px;
+
+  /* Grounds: the page, a raised surface, code. */
+  --docs-bg: oklch(0.205 0.008 165);
+  --docs-surface: oklch(0.25 0.01 165);
+  --docs-code-bg: oklch(0.175 0.008 165);
+
+  /* A line only separates; a control border has to be seen to use the control. */
+  --docs-line: oklch(0.33 0.012 165);
+  --docs-control: oklch(0.59 0.015 165);
+
+  --docs-strong: oklch(0.97 0.004 165);
+  --docs-text: oklch(0.88 0.008 165);
+  --docs-muted: oklch(0.73 0.012 165);
+
+  /* Links, focus and the current page. */
+  --docs-accent: oklch(0.8 0.1 165);
+  --docs-accent-hover: oklch(0.88 0.08 165);
+  --docs-selected: oklch(0.31 0.035 165);
+
+  /* Something to read before going on. */
+  --docs-caution: oklch(0.84 0.11 82);
+  --docs-caution-bg: oklch(0.27 0.03 78);
+}
+
+:root[data-theme='light'] {
+  --docs-bg: oklch(0.99 0.002 165);
+  --docs-surface: oklch(0.962 0.005 165);
+  --docs-code-bg: oklch(0.972 0.004 165);
+
+  --docs-line: oklch(0.89 0.008 165);
+  --docs-control: oklch(0.6 0.015 165);
+
+  --docs-strong: oklch(0.22 0.015 165);
+  --docs-text: oklch(0.32 0.014 165);
+  --docs-muted: oklch(0.48 0.014 165);
+
+  --docs-accent: oklch(0.45 0.09 165);
+  --docs-accent-hover: oklch(0.36 0.075 165);
+  --docs-selected: oklch(0.925 0.028 165);
+
+  --docs-caution: oklch(0.46 0.095 70);
+  --docs-caution-bg: oklch(0.96 0.03 88);
+}
