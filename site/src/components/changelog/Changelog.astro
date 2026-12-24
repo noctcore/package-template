@@ -1,0 +1,234 @@
+---
+/**
+ * The changelog, generated from the release data at build time by the shared
+ * model of `@noctcore/harness/release-notes`, for either shape: one section per
+ * version (`fixed`) or per publish run (`independent`), newest first. Entries
+ * are grouped by kind, behaviour changes sit in a caution aside, and each
+ * section ends with what an app has to read or do before upgrading. A run
+ * lists the versions it published, each with its own anchor
+ * (`cache-v0.1.0`).
+ */
+import { Aside } from '@astrojs/starlight/components';
+import { formatDate, shortName, type SectionView } from '@noctcore/harness/release-notes';
+import { renderBlock } from '../../changelog/markdown';
+import { changelog, config } from '../../changelog/releases';
+import Entry from './Entry.astro';
+import UpgradeList from './UpgradeList.astro';
+import '../../styles/changelog.css';
+
+const { sections, summarised, shape } = changelog;
+const independent = shape === 'independent';
+const REPO = `https://github.com/${config.repo}`;
+
+/** Which run of the day a run id names ("2026-11-17.4" is run 4), or null for the first. */
+function runOfDay(section: SectionView): string | null {
+  return /\.(\d+)$/u.exec(section.title)?.[1] ?? null;
+}
+
+/** A run's heading: its date, and which run of the day when there were several. */
+function heading(section: SectionView): string {
+  if (!independent) return section.title;
+  const run = runOfDay(section);
+
+  return run === null ? formatDate(section.date) : `${formatDate(section.date)}, run ${run}`;
+}
+
+/** A run's jump label: "2 Dec", or "17 Nov, run 4" for a later run that day. */
+function shortHeading(section: SectionView): string {
+  const day = new Date(`${section.date}T00:00:00Z`).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+  const run = runOfDay(section);
+
+  return run === null ? day : `${day}, run ${run}`;
+}
+
+/** "15 changes, 2 to read before upgrading": what a reader scans for first. */
+function counts(section: SectionView): string {
+  const total = section.groups.reduce((n, g) => n + g.entries.length, 0);
+  const noun = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'}`;
+
+  return section.upgrade.length === 0
+    ? noun(total)
+    : `${noun(total)}, ${section.upgrade.length} to read before upgrading`;
+}
+
+function upgradeTitle(section: SectionView): string {
+  if (independent) return 'Before you upgrade';
+
+  return `Upgrading${section.previous ? ` from ${section.previous}` : ''}`;
+}
+
+function nothingToDo(section: SectionView): string {
+  if (!independent && !section.previous) return 'The first release: there is nothing to upgrade from.';
+
+  return 'Nothing to change in your setup: no behaviour change and no action needed.';
+}
+
+/** A long upgrading list is folded; a link to its anchor opens it. */
+const FOLD_AFTER = 4;
+
+const empty = sections.length === 0 && !summarised;
+
+// One release needs no list to jump through.
+const jumps = [
+  ...sections.map((s) => ({
+    id: s.id,
+    label: independent ? shortHeading(s) : s.title,
+    versions: s.packages.map((pkg) => `${shortName(pkg.name)} ${pkg.version}`).join(', '),
+  })),
+  ...(summarised
+    ? [{ id: summarised.id, label: `${summarised.from} to ${summarised.to}`, versions: '' }]
+    : []),
+];
+---
+
+<div class="cl not-content">
+  {
+    empty && (
+      <p>
+        Nothing is released yet. The first release adds its notes here and on the{' '}
+        <a href={`${REPO}/releases`}>GitHub releases</a> page.
+      </p>
+    )
+  }
+
+  {
+    jumps.length > 1 && (
+      <nav aria-label={independent ? 'Releases' : 'Versions'}>
+        <ul class="cl-jump">
+          {jumps.map((jump) => (
+            <li>
+              <a href={`#${jump.id}`}>
+                {jump.label}
+                {jump.versions && <span class="cl-muted">{jump.versions}</span>}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    )
+  }
+
+  {
+    sections.map((s) => (
+      <section class="cl-version" aria-labelledby={s.id}>
+        <header class="cl-head">
+          <h2 id={s.id}>
+            {heading(s)}
+            <a class="cl-anchor" href={`#${s.id}`} aria-label={`Link to ${heading(s)}`}>
+              #
+            </a>
+          </h2>
+          {independent ? (
+            <a class="cl-tag" href={`${REPO}/releases/tag/${s.title}`}>
+              GitHub release
+            </a>
+          ) : (
+            <time datetime={s.date}>{formatDate(s.date)}</time>
+          )}
+          {s.packages.length > 0 && (
+            <ul class="cl-published" aria-label="Published">
+              {s.packages.map((pkg) => (
+                <li id={pkg.id}>
+                  <a href={`#${pkg.id}`}>
+                    {shortName(pkg.name)} <span class="cl-muted">{pkg.version}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p class="cl-count">{counts(s)}</p>
+        </header>
+
+        {s.groups.map((group) =>
+          group.kind === 'behaviour' ? (
+            <Aside type="caution" title={group.title}>
+              <ul class="cl-list">
+                {group.entries.map((entry) => (
+                  <Entry entry={entry} />
+                ))}
+              </ul>
+            </Aside>
+          ) : (
+            <div class="cl-group">
+              <h3>{group.title}</h3>
+              <ul class="cl-list">
+                {group.entries.map((entry) => (
+                  <Entry entry={entry} />
+                ))}
+              </ul>
+            </div>
+          ),
+        )}
+
+        <div class="cl-upgrade" id={s.upgradeId}>
+          <h3>
+            {upgradeTitle(s)}
+            <a
+              class="cl-anchor"
+              href={`#${s.upgradeId}`}
+              aria-label={`Link to upgrading to ${heading(s)}`}
+            >
+              #
+            </a>
+          </h3>
+          {s.upgrade.length === 0 ? (
+            <p class="cl-muted">
+              {nothingToDo(s)}
+            </p>
+          ) : s.upgrade.length > FOLD_AFTER ? (
+            <details class="cl-fold" data-upgrade={s.upgradeId}>
+              <summary>Show all {s.upgrade.length} behaviour changes and actions</summary>
+              <UpgradeList entries={s.upgrade} />
+            </details>
+          ) : (
+            <UpgradeList entries={s.upgrade} />
+          )}
+        </div>
+      </section>
+    ))
+  }
+
+  {
+    summarised && (
+      <section class="cl-version" aria-labelledby={summarised.id}>
+        <header class="cl-head">
+          <h2 id={summarised.id}>
+            {summarised.from} to {summarised.to}
+            <a class="cl-anchor" href={`#${summarised.id}`} aria-label="Link to the earliest releases">
+              #
+            </a>
+          </h2>
+        </header>
+        <div class="cl-prose" set:html={renderBlock(summarised.text)} />
+      </section>
+    )
+  }
+</div>
+
+<script>
+  // A link to a folded upgrading list (or to anything inside one) opens it.
+  function openFolds() {
+    let id = location.hash.slice(1);
+
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      return; // a malformed hash (#%E0%A4%A) matches nothing
+    }
+
+    const target = id ? document.getElementById(id) : null;
+    const fold = target?.querySelector<HTMLDetailsElement>('details.cl-fold') ?? target?.closest('details');
+
+    if (fold) {
+      fold.open = true;
+      target?.scrollIntoView();
+    }
+  }
+
+  window.addEventListener('hashchange', openFolds);
+  openFolds();
+</script>

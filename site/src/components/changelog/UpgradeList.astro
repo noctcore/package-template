@@ -1,0 +1,36 @@
+---
+/**
+ * The entries an app has to read before upgrading: each summary with its
+ * behaviour change and the action it needs.
+ */
+import type { Entry } from '@noctcore/harness/release-notes';
+import { capitalise, renderBlock, renderInline } from '../../changelog/markdown';
+
+interface Props {
+  entries: readonly Entry[];
+}
+
+const { entries } = Astro.props;
+---
+
+<ul class="cl-todo">
+  {
+    entries.map((entry) => (
+      <li>
+        <p class="cl-line" set:html={renderInline(entry.summary)} />
+        {entry.behaviourChange && (
+          <div class="cl-prose">
+            <p class="cl-label">Behaviour change</p>
+            <Fragment set:html={renderBlock(capitalise(entry.behaviourChange))} />
+          </div>
+        )}
+        {entry.actionNeeded && (
+          <div class="cl-prose">
+            <p class="cl-label">Action needed</p>
+            <Fragment set:html={renderBlock(capitalise(entry.actionNeeded))} />
+          </div>
+        )}
+      </li>
+    ))
+  }
+</ul>
