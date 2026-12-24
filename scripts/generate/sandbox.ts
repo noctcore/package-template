@@ -1,6 +1,13 @@
 /** What the case runner and the planted failures share: a folder of their own, and commands in it. */
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,8 +22,10 @@ export interface Result {
   readonly output: string;
 }
 
-// The settings of the person who runs this must not matter: hooks, signing, ignore files.
+// The settings of the person and of the system must not matter: hooks, signing, ignore files, and
+// the name of the first branch, which is `master` for a git that nobody set up.
 const GIT_SETTINGS: Variables = {
+  GIT_CONFIG_NOSYSTEM: '1',
   GIT_CONFIG_GLOBAL: join(tmpdir(), 'no-such-git-config'),
   GIT_AUTHOR_NAME: 'generate',
   GIT_AUTHOR_EMAIL: 'generate@example.com',
@@ -98,14 +107,30 @@ async function inFolder(work: (folder: string) => Promise<void>): Promise<void> 
 }
 
 /**
- * The template as a repository of its own with one commit, the way "Use this template"
- * makes it. It comes from the git index, so on a machine it is what is staged.
+ * The template as a repository of its own with one commit, the way `bun create` makes it,
+ * on the branch the README leads to. It comes from the git index, so on a machine it is
+ * what is staged.
  */
 export function exportTemplate(root: string): void {
   mkdirSync(root);
   git(TEMPLATE, 'checkout-index', '--all', `--prefix=${root.replaceAll('\\', '/')}/`);
-  git(root, 'init', '--quiet', '--initial-branch', 'main');
+  git(root, 'init', '--quiet');
   commitAll(root, 'chore(repo): start from the template');
+
+  for (const args of gitCommandsOfTheStart()) git(root, ...args);
+}
+
+/** What the README tells a person to run in git between `bun create` and init. */
+function gitCommandsOfTheStart(): readonly (readonly string[])[] {
+  const readme = readFileSync(join(TEMPLATE, 'README.md'), 'utf8').replaceAll('\r\n', '\n');
+  const block = /^bun create [^`]*?^bun run init$/mu.exec(readme)?.[0];
+
+  if (block === undefined) throw new Error('README.md does not start with bun create and init');
+
+  return block
+    .split('\n')
+    .filter((line) => line.startsWith('git '))
+    .map((line) => line.split(' ').slice(1));
 }
 
 export type Step = (title: string, work: () => Promise<void> | void) => Promise<void>;

@@ -26,6 +26,7 @@ import { compareTrees, planTree } from './init/plan.js';
 import { leftovers } from './init/scan.js';
 import {
   applyChanges,
+  branches,
   hiddenFromStatus,
   ignoredFiles,
   readTree,
@@ -87,6 +88,23 @@ function printHelp(): void {
   console.log('bun run init [--dry-run] [flags]\n\nAsks for every flag that is not given:\n');
 
   for (const { flag, text } of QUESTIONS) console.log(`  --${flag.padEnd(12)} ${text}`);
+}
+
+/**
+ * Every workflow, the rule set and the `release` environment name `main`, and a git without
+ * settings makes `master`. It refuses and renames nothing: which branch to use is up to the person.
+ */
+function assertOnMain(): void {
+  const { current, main } = branches(ROOT);
+
+  if (current === 'main') return;
+
+  const command = main ? 'switch main' : current ? 'branch -m main' : 'switch -c main';
+
+  throw new Error(
+    `${current ? `this is the branch ${quoted(current)}` : 'no branch is checked out'}, and the ` +
+      `workflows run only for main. Run this, then start again:\n  ${GIT} ${command}`,
+  );
 }
 
 /** Refuses a second run, and a tree in which a person could lose work. */
@@ -277,6 +295,9 @@ async function main(): Promise<void> {
 
   if (help) return printHelp();
 
+  // A dry run writes nothing, so it may look from any branch.
+  if (!dryRun) assertOnMain();
+
   // Before the questions, so nobody answers them for nothing. Only the second
   // look counts: the questions can stay open for hours while a person works.
   readTemplate();
@@ -290,6 +311,7 @@ async function main(): Promise<void> {
 
   if (dryRun) return console.log('\nDry run: nothing was written.');
 
+  assertOnMain();
   assertUnchanged(before, after);
   await write(answers, before, after, output);
 
