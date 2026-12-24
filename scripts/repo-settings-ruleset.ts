@@ -85,7 +85,7 @@ function mergeChecks(
     out.add('different', `required check \`${check.context}\`: ${KEPT}`);
 
   return {
-    type: current.type,
+    ...current,
     parameters: {
       ...current.parameters,
       ...strictFlags(wanted, current, out),
@@ -147,7 +147,7 @@ function mergeReviews(wanted: RulesetRule, current: RulesetRule, out: Out): Rule
     );
 
   return {
-    type: current.type,
+    ...current,
     parameters: {
       ...current.parameters,
       ...strictFlags(wanted, current, out),
@@ -189,10 +189,56 @@ function mergeRules(
   return rules;
 }
 
+/** What `GET .../rulesets/{id}` returns today. */
+const KNOWN = [
+  '_links',
+  'bypass_actors',
+  'conditions',
+  'created_at',
+  'current_user_can_bypass',
+  'enforcement',
+  'id',
+  'name',
+  'node_id',
+  'rules',
+  'source',
+  'source_type',
+  'target',
+  'updated_at',
+];
+
+/** GitHub's name for each merge method among the repository's settings. */
+const ALLOW: Record<string, string> = {
+  merge: 'allow_merge_commit',
+  squash: 'allow_squash_merge',
+  rebase: 'allow_rebase_merge',
+};
+
+/**
+ * A rule that allows only methods the repository has off would leave nothing able to
+ * merge. --apply turns no method on, so the ruleset waits.
+ */
+function holdsBack(rules: readonly RulesetRule[], live: Live, out: Out): boolean {
+  const rule = rules.find((one) => one.type === 'pull_request');
+  const methods = (rule?.parameters?.['allowed_merge_methods'] ?? []) as string[];
+
+  if (methods.length === 0) return false;
+  if (methods.some((method) => live.repository[ALLOW[method] ?? ''] === true)) return false;
+
+  out.add(
+    'different',
+    `the ruleset is not written: it allows ${methods.join(', ')} only, and the repository has ` +
+      'none of them on, so nothing could merge. Turn one on under Settings, General, ' +
+      'Pull Requests, then run this again',
+  );
+
+  return true;
+}
+
 function updateRuleset(
   wanted: Settings['ruleset'],
   current: LiveRuleset,
-  heads: Heads,
+  live: Live,
   out: Out,
 ): void {
   const { include, exclude } = current.conditions.ref_name;
@@ -214,9 +260,12 @@ function updateRuleset(
     target: current.target,
     // An active ruleset stays active, whatever the file says.
     enforcement: current.enforcement === 'active' ? 'active' : wanted.enforcement,
-    conditions: { ref_name: { include: [...include, ...missing], exclude } },
+    conditions: {
+      ...current.conditions,
+      ref_name: { ...current.conditions.ref_name, include: [...include, ...missing] },
+    },
     ...(current.bypass_actors ? { bypass_actors: current.bypass_actors } : {}),
-    rules: mergeRules(wanted.rules, current.rules, heads, out),
+    rules: mergeRules(wanted.rules, current.rules, live.heads, out),
   };
 
   const before = {
@@ -230,7 +279,17 @@ function updateRuleset(
 
   // Only when something tightens: what is kept as it is needs no write. And never a PUT
   // of a ruleset that was not read whole.
-  if (current.bypass_actors !== undefined && stable(body) !== stable(before))
+  if (current.bypass_actors === undefined || stable(body) === stable(before)) return;
+
+  const lost = Object.keys(current).filter((key) => !KNOWN.includes(key));
+
+  if (lost.length > 0)
+    out.add(
+      'unknown',
+      `\`${wanted.name}\` is not written: GitHub returns ${lost.join(', ')}, which a write ` +
+        'might reset',
+    );
+  else if (!holdsBack(body.rules, live, out))
     out.writes.push({
       method: 'PUT',
       path: `/rulesets/${current.id}`,
@@ -281,12 +340,14 @@ export function compareRuleset(settings: Settings, live: Live): Result {
   for (const name of names.filter((one) => one !== (managed?.name ?? wanted.name)))
     out.add('note', `ruleset \`${name}\` left alone`);
 
-  if (managed) updateRuleset(wanted, managed, live.heads, out);
+  if (managed) updateRuleset(wanted, managed, live, out);
   else {
     out.add('different', `ruleset \`${wanted.name}\` is missing`);
 
     const rules = wanted.rules.flatMap((rule) => newRule(rule, live.heads, out) ?? []);
     const checks = contexts(rules);
+
+    if (holdsBack(rules, live, out)) return out;
 
     out.writes.push({
       method: 'POST',

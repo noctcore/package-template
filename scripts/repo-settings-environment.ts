@@ -17,6 +17,71 @@ interface Reviewer {
 
 const CUSTOM = { protected_branches: false, custom_branch_policies: true };
 
+/**
+ * What `GET .../environments/{name}` returns today. A PUT replaces the protection, so a
+ * field outside these lists might be one it would reset.
+ */
+const KNOWN = {
+  environment: [
+    'can_admins_bypass',
+    'created_at',
+    'deployment_branch_policy',
+    'html_url',
+    'id',
+    'name',
+    'node_id',
+    'protection_rules',
+    'updated_at',
+    'url',
+  ],
+  policy: ['protected_branches', 'custom_branch_policies'],
+  rules: {
+    branch_policy: ['id', 'node_id', 'type'],
+    required_reviewers: ['id', 'node_id', 'type', 'prevent_self_review', 'reviewers'],
+    wait_timer: ['id', 'node_id', 'type', 'wait_timer'],
+  } as Record<string, string[]>,
+};
+
+/** The fields and rules a write would not know to repeat. */
+function unrepeated(current: LiveEnvironment): string[] {
+  const beyond = (value: object, known: readonly string[]) =>
+    Object.keys(value).filter((key) => !known.includes(key));
+
+  return [
+    ...beyond(current, KNOWN.environment),
+    ...beyond(current.deployment_branch_policy ?? {}, KNOWN.policy),
+    ...(current.protection_rules ?? []).flatMap((rule) => {
+      const known = KNOWN.rules[rule.type];
+
+      return known ? beyond(rule, known) : [rule.type];
+    }),
+  ];
+}
+
+/** Whether what is there can be written back whole. Says why not. */
+function writable(current: LiveEnvironment, at: string, writes: boolean, out: Out): boolean {
+  const bypass = current.can_admins_bypass;
+
+  if (bypass === undefined)
+    out.add('unknown', `${at}: can_admins_bypass is not in GitHub's answer, so it is not written`);
+  else if (bypass)
+    out.add(
+      'note',
+      `${at}: administrators may bypass the protection, which --apply keeps as it is`,
+    );
+
+  // Only a write is at risk, so a new field does not fail a run that writes nothing.
+  const lost = writes ? unrepeated(current) : [];
+
+  if (lost.length > 0)
+    out.add(
+      'unknown',
+      `${at} is not written: GitHub returns ${lost.join(', ')}, which a write might reset`,
+    );
+
+  return bypass !== undefined && lost.length === 0;
+}
+
 /** The reviewers to have after the write: the live ones, or else the file's. */
 function reviewersFor(
   wanted: EnvironmentSetting,
@@ -159,25 +224,24 @@ function environmentWrites(
   const wait = rules.find((one) => one.type === 'wait_timer')?.wait_timer;
   const self = rules.find((one) => one.type === 'required_reviewers')?.prevent_self_review;
 
+  const writes = added || limit;
+
+  if (current && !writable(current, `\`${wanted.name}\``, writes, out)) return;
+
   // A PUT replaces the protection, so it repeats everything that is there.
-  if (added || limit)
+  if (writes)
     out.writes.push({
       method: 'PUT',
       path,
       body: {
         ...(wait === undefined ? {} : { wait_timer: wait }),
+        // Left out, GitHub sets it back to true.
+        ...(current ? { can_admins_bypass: current.can_admins_bypass } : {}),
         prevent_self_review: self ?? false,
         reviewers: reviewers.length > 0 ? reviewers : null,
         deployment_branch_policy: limit ? CUSTOM : (current?.deployment_branch_policy ?? null),
       },
       says: `protect the environment \`${name}\``,
-      ...(exists
-        ? {
-            then:
-              `check Settings, Environments, \`${name}\`, "Allow administrators to bypass": ` +
-              'the API has no field for it',
-          }
-        : {}),
     });
 
   for (const branch of add)

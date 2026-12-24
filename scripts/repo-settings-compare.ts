@@ -17,25 +17,22 @@ import { compareEnvironments } from './repo-settings-environment';
 import type { Live } from './repo-settings-live';
 import { compareRuleset } from './repo-settings-ruleset';
 
-/** What --apply never turns on: a way to merge, or a wiki anyone signed in may edit. */
-const NEVER_ON = new Set([
-  'allow_merge_commit',
-  'allow_squash_merge',
-  'allow_rebase_merge',
-  'has_wiki',
-]);
+/** Where each setting that --apply never turns on is, for the person who does. */
+const NEVER_ON: Record<string, string> = {
+  allow_merge_commit: 'Pull Requests',
+  allow_squash_merge: 'Pull Requests',
+  allow_rebase_merge: 'Pull Requests',
+  delete_branch_on_merge: 'Pull Requests',
+  has_issues: 'Features',
+  has_wiki: 'Features',
+};
 
 const METHODS = ['allow_merge_commit', 'allow_squash_merge', 'allow_rebase_merge'];
 
-/** Why a merge method stays off, and the two ways for a person to turn it on. */
-function byHand(key: string, repository: string): string {
-  if (!METHODS.includes(key)) return '';
-
-  return (
-    '. Turn it on under Settings, General, Pull Requests, or run ' +
-    `\`gh api -X PATCH repos/${repository} -F ${key}=true\``
-  );
-}
+/** The two ways for a person to turn it on. */
+const byHand = (key: string, repository: string): string =>
+  `. Turn it on under Settings, General, ${NEVER_ON[key]}, or run ` +
+  `\`gh api -X PATCH repos/${repository} -F ${key}=true\``;
 
 /** GitHub refuses a repository without a merge method, so the last one stays on. */
 function keepOneMethod(patch: Record<string, unknown>, live: Live, out: Out): void {
@@ -61,7 +58,7 @@ function compareRepository(settings: Settings, live: Live): Result {
       out.add('skipped', `${key}: still the template's placeholder`);
     else if (current === undefined) out.add('unknown', `${key}: not in GitHub's answer`);
     else if ((current ?? '') === value) continue;
-    else if (NEVER_ON.has(key) && value === true)
+    else if (NEVER_ON[key] !== undefined && value === true)
       out.add(
         'different',
         `${key} is ${show(current)}, not turned on by --apply${byHand(key, live.name)}`,

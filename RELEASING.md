@@ -131,7 +131,7 @@ shows only when the publish fails. The same from a terminal (npm 11.15.0 or late
 
 ```sh
 npm trust list @tplscope/tplpkg
-npm trust revoke @tplscope/tplpkg --id=<id from the list>
+npm trust revoke @tplscope/tplpkg --id=ID_FROM_THE_LIST
 npm trust github @tplscope/tplpkg --file release.yml --repository tplowner/tplpkg --environment release --allow-publish
 ```
 <!-- tpl:if docs -->

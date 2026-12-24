@@ -52,7 +52,7 @@ export function npmSteps(repository: string, packages: readonly Package[]): stri
   const bind = packages.flatMap(({ name }) => [
     '',
     `   npm trust list ${name}`,
-    `   npm trust revoke ${name} --id=<id from the list>   # only a connection without \`release\``,
+    `   npm trust revoke ${name} --id=ID_FROM_THE_LIST   # only a connection without \`release\``,
     `   npm trust github ${name} --file release.yml --repository ${repository} ` +
       '--environment release --allow-publish',
   ]);
@@ -95,7 +95,8 @@ function print(result: Result, log: Io['log']): void {
   );
 }
 
-function check(io: Io, repository: string, settings: Settings): Result | undefined {
+/** What GitHub has now against the files, or undefined when it cannot be read. */
+function plan(io: Io, repository: string, settings: Settings): Result | undefined {
   const live = readLive(io.gh, repository, settings);
 
   if (!live.ok) {
@@ -104,11 +105,23 @@ function check(io: Io, repository: string, settings: Settings): Result | undefin
     return undefined;
   }
 
-  const result = compare(settings, live.value);
+  return compare(settings, live.value);
+}
 
-  print(result, io.log);
+function check(io: Io, repository: string, settings: Settings): Result | undefined {
+  const result = plan(io, repository, settings);
+
+  if (result) print(result, io.log);
 
   return result;
+}
+
+/**
+ * A PUT replaces a whole object with what was read for the plan, so protection added since
+ * would be lost. GitHub has no conditional write: reading again is as close as it gets.
+ */
+function changed(before: unknown, after: unknown): boolean {
+  return JSON.stringify(before) !== JSON.stringify(after);
 }
 
 /** Makes the writes, then reads again, so the exit code says what GitHub has now. */
@@ -129,7 +142,26 @@ function apply(io: Io, repository: string, settings: Settings, result: Result): 
     return 2;
   }
 
+  if (changed(result, plan(io, repository, settings))) {
+    io.log('GitHub changed since the plan above was made. Nothing was written: run it again.');
+
+    return 2;
+  }
+
   for (const write of result.writes) {
+    if (write.method === 'PUT') {
+      const now = plan(io, repository, settings)?.writes.find(
+        (one) => one.method === write.method && one.path === write.path,
+      );
+
+      if (changed(write, now)) {
+        io.log(`stopped ${write.says}: GitHub changed since the plan was made`);
+        io.log('What is listed above this one is written. Run it again.');
+
+        return 2;
+      }
+    }
+
     const answer = send(io.gh, repository, write);
 
     if (answer.status < 200 || answer.status >= 300) {
@@ -142,8 +174,6 @@ function apply(io: Io, repository: string, settings: Settings, result: Result): 
     }
 
     io.log(`wrote   ${write.says}`);
-
-    if (write.then) io.log(`now     ${write.then}`);
   }
 
   io.log('\nReading again:');
