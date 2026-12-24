@@ -1,0 +1,254 @@
+/*
+ * The changelog page (components/changelog/). A release is a band between two lines, behaviour
+ * changes sit in Starlight's caution aside, and an entry's full text is a details element.
+ */
+.cl {
+  --cl-gap: 1.75rem;
+}
+
+.cl :is(h2, h3, p, ul) {
+  margin: 0;
+}
+
+.cl :is(h2, h3) {
+  color: var(--docs-strong);
+  font-weight: var(--docs-heading-weight);
+  letter-spacing: var(--docs-heading-tracking);
+  line-height: var(--sl-line-height-headings);
+}
+
+.cl :is(.cl-jump, .cl-published, .cl-list, .cl-todo) {
+  padding: 0;
+  list-style: none;
+}
+
+.cl a {
+  color: var(--docs-accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.cl a:hover {
+  color: var(--docs-accent-hover);
+}
+
+.cl :is([id], .cl-version) {
+  scroll-margin-top: calc(var(--sl-nav-height) + 1rem);
+}
+
+.cl :is(.cl-published, .cl-jump) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.cl :is(.cl-published, .cl-jump) a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.2rem 0.65rem;
+  border: 1px solid var(--docs-control);
+  border-radius: var(--docs-radius);
+  color: var(--docs-text);
+  font-size: var(--sl-text-sm);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.cl :is(.cl-published, .cl-jump) a:hover,
+.cl .cl-published li:target a {
+  border-color: var(--docs-accent);
+  background: var(--docs-selected);
+  color: var(--docs-strong);
+}
+
+.cl .cl-muted {
+  color: var(--docs-muted);
+}
+
+/* A version */
+.cl-version {
+  margin-top: 2.5rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--docs-line);
+}
+
+.cl-version:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.cl-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.875rem;
+  margin-bottom: var(--cl-gap);
+}
+
+.cl-head h2 {
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cl-head :is(time, .cl-tag, .cl-count) {
+  color: var(--docs-muted);
+  font-size: var(--sl-text-sm);
+}
+
+.cl-head :is(.cl-published, .cl-count) {
+  flex-basis: 100%;
+}
+
+/* Out of the flow, so the hidden anchor leaves no gap before the date. */
+.cl .cl-anchor {
+  position: absolute;
+  margin-inline-start: 0.35rem;
+  color: var(--docs-muted);
+  font-weight: 400;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .cl .cl-anchor {
+    opacity: 0;
+  }
+
+  .cl :is(h2, h3):hover .cl-anchor,
+  .cl .cl-anchor:focus-visible {
+    opacity: 1;
+  }
+}
+
+/* Groups and entries */
+.cl :is(.cl-group, .starlight-aside) {
+  margin-bottom: var(--cl-gap);
+}
+
+.cl-group h3,
+.cl-upgrade h3 {
+  margin-bottom: 0.5rem;
+  font-size: 1.0625rem;
+}
+
+.cl-entry {
+  padding-block: 0.75rem;
+}
+
+.cl .starlight-aside .cl-entry:last-child {
+  padding-bottom: 0;
+}
+
+.cl-entry + .cl-entry {
+  border-top: 1px solid var(--docs-line);
+}
+
+.cl :is(.cl-line, .cl-prose) {
+  overflow-wrap: anywhere;
+}
+
+.cl .cl-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-top: 0.25rem;
+  font-size: var(--sl-text-sm);
+}
+
+.cl .cl-meta > * {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+}
+
+.cl :is(.cl-details, .cl-fold) > summary {
+  width: fit-content;
+  padding-block: 0.25rem;
+  color: var(--docs-accent);
+  cursor: pointer;
+  font-size: var(--sl-text-sm);
+}
+
+.cl :is(.cl-details, .cl-fold) > summary:hover {
+  color: var(--docs-accent-hover);
+}
+
+/* Before you upgrade */
+.cl-upgrade h3 + * {
+  font-size: 0.9375rem;
+}
+
+.cl-todo li + li {
+  margin-top: 1.25rem;
+}
+
+.cl-todo .cl-line {
+  color: var(--docs-strong);
+  font-weight: 600;
+}
+
+.cl .cl-label {
+  margin-top: 0.75rem;
+  color: var(--docs-muted);
+  font-size: var(--sl-text-sm);
+}
+
+/* Rendered Markdown */
+.cl-prose {
+  font-size: 0.9375rem;
+}
+
+.cl .cl-prose > * + * {
+  margin-top: 0.75rem;
+}
+
+.cl .cl-prose > .cl-label + * {
+  margin-top: 0.125rem;
+}
+
+.cl .cl-prose :is(ul, ol) {
+  padding-inline-start: 1.25rem;
+}
+
+.cl :not(pre) > code {
+  padding: 0.1em 0.3em;
+  border-radius: calc(var(--docs-radius) / 2);
+  background: var(--sl-color-bg-inline-code);
+  font-size: 0.875em;
+}
+
+/* Wrapped, not scrolled: nothing here makes a scrolling block reachable by keyboard. */
+.cl pre {
+  white-space: pre-wrap;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--docs-line);
+  border-radius: var(--docs-radius);
+  background: var(--docs-code-bg);
+  font-size: var(--sl-text-sm);
+}
+
+.cl table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.cl :is(th, td) {
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--docs-line);
+  text-align: start;
+}
+
+/* Fingers need more room than a pointer. */
+@media (pointer: coarse) {
+  .cl :is(.cl-published a, .cl-jump a, summary) {
+    align-content: center;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+
+  .cl .cl-meta a {
+    min-height: 2.75rem;
+  }
+}

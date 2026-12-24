@@ -1,0 +1,58 @@
+---
+/**
+ * One changelog entry: the one-line summary, the packages it touches, links
+ * (PR, issues, the commit, the docs page) and the full text collapsed. A
+ * behaviour change is not repeated here: the section's upgrading list has it.
+ * Markdown is rendered by changelog/markdown.ts, which lets no raw HTML through.
+ */
+import { shortName, type Entry } from '@noctcore/harness/release-notes';
+import { renderBlock, renderInline } from '../../changelog/markdown';
+import { config } from '../../changelog/releases';
+
+interface Props {
+  entry: Entry;
+}
+
+const { entry } = Astro.props;
+const REPO = `https://github.com/${config.repo}`;
+const base = import.meta.env.BASE_URL.replace(/\/$/u, '');
+
+// A repository with one package needs no tag naming it on every entry.
+const packages =
+  entry.packages.length === 0 || config.packages.length === 1
+    ? []
+    : entry.packages.length === config.packages.length && config.packages.length > 2
+      ? [`All ${config.packages.length} packages`]
+      : entry.packages.map(shortName);
+---
+
+<li class="cl-entry">
+  <p class="cl-line" set:html={renderInline(entry.summary)} />
+  <p class="cl-meta">
+    {packages.map((name) => <span class="cl-muted">{name}</span>)}
+    {entry.pr !== null && <a href={`${REPO}/pull/${entry.pr}`}>#{entry.pr}</a>}
+    {
+      entry.issues.map((issue) => (
+        <a href={`${REPO}/issues/${issue}`}>
+          closes #{issue}
+        </a>
+      ))
+    }
+    {
+      entry.commit && (
+        <a href={`${REPO}/commit/${entry.commit}`}>
+          <code>{entry.commit.slice(0, 7)}</code>
+        </a>
+      )
+    }
+    {entry.docs && <a href={entry.docs.startsWith('/') ? `${base}${entry.docs}` : entry.docs}>Docs</a>}
+  </p>
+  {
+    entry.body !== '' && (
+      <details class="cl-details">
+        <summary>Full text</summary>
+        <div class="cl-prose" set:html={renderBlock(entry.body)} />
+      </details>
+    )
+  }
+</li>
