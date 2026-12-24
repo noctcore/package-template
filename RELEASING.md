@@ -21,6 +21,12 @@ Pending changesets combine: two minors waiting at once release as one minor.
 
 The workflow does nothing until you finish these. The order matters.
 
+`bun scripts/setup-repo.ts` shows which repository settings below are still missing, and prints the
+npm commands with your names in them. It only reads; `--apply` writes, after you type the repository
+name. It never deletes or loosens a setting, and it does not set the variable or run npm. Apply the
+ruleset once CI has been green on a pull request, because a required check that never runs blocks
+merging.
+
 1. Create the `release` environment (Settings, Environments): yourself as required reviewer,
    deployment branches limited to `main`. A job that names an environment that does not exist makes
    GitHub create it with no protection, so the `plan` job refuses to go on to `publish` when the
