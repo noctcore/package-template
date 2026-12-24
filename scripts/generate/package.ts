@@ -23,6 +23,7 @@ import {
   type Variables,
 } from './sandbox.js';
 import { startServices } from './services.js';
+import { removePlugins } from './without-plugins.js';
 
 const one = caseNamed(process.argv[2]);
 
@@ -83,4 +84,10 @@ await main(`generate ${one.id}`, async (folder, step) => {
 
     console.log('nothing of the template is left');
   });
+
+  if (one.dropPlugins)
+    await step('gate without the ESLint plugins, as the README says', () => {
+      removePlugins(clone);
+      bun(clone, ['run', 'gate']);
+    });
 });

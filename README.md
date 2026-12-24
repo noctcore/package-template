@@ -127,9 +127,12 @@ With the `neutral` profile a package has no noctcore colours, fonts or house rul
 left. Both are public npm packages with an MIT licence, and neither becomes a dependency of the
 package you publish:
 
-- **The ESLint plugins** (`@noctcore/eslint-plugin-*`). To have none, delete every line and block that
-  names them in `eslint.config.js`, delete them from `package.json` and the group in
-  `.github/dependabot.yml`, then run `bun install` and `bun run format`.
+- **The ESLint plugins** (`@noctcore/eslint-plugin-*`). To have none, delete:
+  - in `eslint.config.js`, the two parts from `// @noctcore plugins` to `// end of @noctcore plugins`
+  - in `package.json`, the six lines that name them
+  - in `.github/dependabot.yml`, the group `eslint-plugins` and the two other lines that name them
+
+  Then run `bun install` and `bun run format`. CI does this to one package and runs its gate.
 - **`@noctcore/harness`**, which writes the release notes. The release workflow, the changeset check
   and the changelog page use it, so without it you need your own way to write release notes. Its
   settings are in `.noctcore/`.

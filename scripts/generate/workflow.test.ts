@@ -41,17 +41,25 @@ describe('the cases', () => {
   test('are all there', () => {
     const [ubuntu, windows] = ['ubuntu-24.04', 'windows-latest'];
 
-    const row = ({ id, os, extras, services, docs, profile }: (typeof CASES)[number]) =>
-      [id, os, extras.join('+'), services.join('+'), docs, profile].join(' | ');
+    const row = ({
+      id,
+      os,
+      extras,
+      services,
+      docs,
+      profile,
+      dropPlugins,
+    }: (typeof CASES)[number]) =>
+      [id, os, extras.join('+'), services.join('+'), docs, profile, dropPlugins].join(' | ');
 
     expect(CASES.map(row)).toEqual([
-      `no-services | ${ubuntu} |  |  | pages | neutral`,
-      `redis | ${ubuntu} |  | redis | pages | neutral`,
-      `postgres | ${ubuntu} |  | postgres | pages | neutral`,
-      `two-packages | ${ubuntu} | testing | redis+postgres | https://docs.acme.dev/limits | neutral`,
-      `no-docs | ${ubuntu} |  |  | none | neutral`,
-      `noctcore | ${ubuntu} |  |  | pages | noctcore`,
-      `windows | ${windows} |  |  | pages | neutral`,
+      `no-services | ${ubuntu} |  |  | pages | neutral | false`,
+      `redis | ${ubuntu} |  | redis | pages | neutral | false`,
+      `postgres | ${ubuntu} |  | postgres | pages | neutral | false`,
+      `two-packages | ${ubuntu} | testing | redis+postgres | https://docs.acme.dev/limits | neutral | false`,
+      `no-docs | ${ubuntu} |  |  | none | neutral | true`,
+      `noctcore | ${ubuntu} |  |  | pages | noctcore | false`,
+      `windows | ${windows} |  |  | pages | neutral | false`,
     ]);
   });
 

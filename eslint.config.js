@@ -9,24 +9,23 @@
 //   each package's tsconfig through `projectService`; never run this with
 //   `--cache`, because the cache does not notice when an imported function's
 //   type changes.
-// - Plugins that fit a TypeScript library: code quality, async safety,
-//   security, observability, contracts and monorepo boundaries.
 // - Blank lines between logical steps (`@stylistic/padding-line-between-statements`)
 //   so a function reads as a sequence of steps, not a wall of statements.
 //   Formatting itself is Prettier's job (`bun run format`).
 import js from '@eslint/js';
+import stylistic from '@stylistic/eslint-plugin';
+import tseslint from 'typescript-eslint';
+// @noctcore plugins
 import asyncSafety from '@noctcore/eslint-plugin-async-safety';
 import codeQuality from '@noctcore/eslint-plugin-code-quality';
 import contracts from '@noctcore/eslint-plugin-contracts';
 import monorepo from '@noctcore/eslint-plugin-monorepo';
 import observability from '@noctcore/eslint-plugin-observability';
 import security from '@noctcore/eslint-plugin-security';
-import stylistic from '@stylistic/eslint-plugin';
-import tseslint from 'typescript-eslint';
+// end of @noctcore plugins
 
 const TS = ['**/*.ts'];
 const TESTS = ['**/tests/**/*.ts'];
-const SCRIPTS = ['scripts/**/*.ts', '**/*.config.ts'];
 
 // The statement kinds `padding-line-between-statements` treats as one step.
 const DECLARATIONS = ['const', 'let', 'var'];
@@ -97,6 +96,26 @@ export default tseslint.config(
       '@stylistic/padding-line-between-statements': ['error', ...padding],
     },
   },
+  {
+    // Library code never writes to the console: the app decides where output
+    // lands.
+    files: ['packages/*/src/**/*.ts'],
+    rules: { 'no-console': 'error' },
+  },
+  {
+    files: TESTS,
+    rules: {
+      // Tests build hosts and fakes inline and hand them across as doubles.
+      '@typescript-eslint/unbound-method': 'off',
+      // Fakes implement Promise-returning contracts without doing any I/O.
+      '@typescript-eslint/require-await': 'off',
+      // Casts pin the exact shapes a case exercises.
+      '@typescript-eslint/no-unnecessary-type-assertion': 'off',
+    },
+  },
+  // @noctcore plugins
+  // The ones that fit a TypeScript library: code quality, async safety, security,
+  // observability, contracts and monorepo boundaries.
   { ...codeQuality.configs.strict, files: TS },
   { ...asyncSafety.configs.recommended, files: TS },
   { ...security.configs.recommended, files: TS },
@@ -111,15 +130,9 @@ export default tseslint.config(
     },
   },
   {
-    // Library code never writes to the console: the app decides where output
-    // lands.
-    files: ['packages/*/src/**/*.ts'],
-    rules: { 'no-console': 'error' },
-  },
-  {
     // Scripts and configs are the processes that own the environment, so they
     // read it directly.
-    files: SCRIPTS,
+    files: ['scripts/**/*.ts', '**/*.config.ts'],
     rules: { 'noctcore-contracts/no-direct-process-env': 'off' },
   },
   {
@@ -140,21 +153,11 @@ export default tseslint.config(
     rules: { 'noctcore-observability/structured-log-arguments': 'off' },
   },
   {
-    files: TESTS,
-    rules: {
-      // Tests build hosts and fakes inline and hand them across as doubles.
-      '@typescript-eslint/unbound-method': 'off',
-      // Fakes implement Promise-returning contracts without doing any I/O.
-      '@typescript-eslint/require-await': 'off',
-      // Casts pin the exact shapes a case exercises.
-      '@typescript-eslint/no-unnecessary-type-assertion': 'off',
-    },
-  },
-  {
     // Integration suites talk to real services by design.
     files: ['**/*.int.test.ts', 'packages/*/tests/support/**/*.ts'],
     rules: {
       'noctcore-code-quality/no-real-network-in-unit-tests': 'off',
     },
   },
+  // end of @noctcore plugins
 );
