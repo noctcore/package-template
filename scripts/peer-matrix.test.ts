@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, test } from 'bun:test';
@@ -93,13 +93,23 @@ describe('applyTarget', () => {
     expect(existsSync(join(root, 'bun.lock'))).toBe(true);
   });
 
-  test('latest writes the range and drops the lockfile', () => {
-    const root = tree([core]);
+  test('latest writes the range, then updates the peers and nothing else', () => {
+    const root = tree([core, adapter]);
+    const calls: string[] = [];
 
-    applyTarget(root, 'latest', quiet);
+    applyTarget(root, 'latest', quiet, (cwd, args) =>
+      calls.push(`${cwd.slice(root.length)}: ${args.join(' ')}`),
+    );
 
-    expect(devDependencies(root, 0)?.['ioredis']).toBe('>=5.4.0 <7');
-    expect(existsSync(join(root, 'bun.lock'))).toBe(false);
+    expect(devDependencies(root, 0)).toEqual({ ioredis: '>=5.4.0 <7', pg: '^8.16.0' });
+
+    expect(calls).toEqual([
+      ': install',
+      `${join(sep, 'packages', 'p0')}: update ioredis`,
+      `${join(sep, 'packages', 'p1')}: update ioredis`,
+    ]);
+
+    expect(existsSync(join(root, 'bun.lock'))).toBe(true);
   });
 
   test('two floors for one peer are an error', () => {

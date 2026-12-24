@@ -10,15 +10,16 @@
  * The peers are read from `packages/*`, so there is no list to keep. A peer that
  * is another package of this repository is left alone.
  *
- * `floor` and `latest` edit package.json files and `latest` also deletes bun.lock
- * (a lockfile that still satisfies the range would keep the pinned version). Run
- * them in a checkout that is thrown away, then `bun install` without a frozen
- * lockfile.
+ * `floor` and `latest` edit package.json files. Run them in a checkout that is
+ * thrown away, then `bun install` without a frozen lockfile.
  *
- * `latest` writes the peer range itself, so bun picks the newest release that is
+ * `latest` writes the peer range itself and runs `bun update` for the peers only,
+ * because a lockfile that satisfies the range would keep the pinned version. Every
+ * other dependency stays as bun.lock has it. bun picks the newest release that is
  * at least `minimumReleaseAge` old.
  */
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -63,11 +64,21 @@ function peersOf({ manifest }: Package, all: readonly Package[]): [string, strin
   return Object.entries(manifest.peerDependencies ?? {}).filter(([name]) => !own.has(name));
 }
 
+/** Runs bun with `args` in `cwd`, and throws when it fails. */
+export type RunBun = (cwd: string, args: string[]) => void;
+
+const runBun: RunBun = (cwd, args) => {
+  const result = spawnSync(process.execPath, args, { cwd, stdio: 'inherit' });
+
+  if (result.status !== 0) throw new Error(`bun ${args.join(' ')} failed in ${cwd}`);
+};
+
 /** Rewrites the manifests under `root` for one target. */
 export function applyTarget(
   root: string,
   target: Target,
   log: (line: string) => void = console.log,
+  bun: RunBun = runBun,
 ): void {
   const all = packages(root);
   const wanted = new Map<string, string>();
@@ -100,7 +111,16 @@ export function applyTarget(
     writeFileSync(join(dir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   }
 
-  if (target === 'latest') rmSync(join(root, 'bun.lock'), { force: true });
+  if (target === 'floor') return;
+
+  bun(root, ['install']);
+
+  for (const { dir, manifest } of all) {
+    const declared = { ...manifest.dependencies, ...manifest.devDependencies };
+    const peers = [...wanted.keys()].filter((name) => name in declared);
+
+    if (peers.length > 0) bun(dir, ['update', ...peers]);
+  }
 }
 
 /** The version of `name` a package in `dir` resolves. */
