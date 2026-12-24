@@ -255,6 +255,10 @@ export function planRelease(
 ): Plan {
   const releasable = publicPackages(root).length > 0;
 
+  // A green run that publishes nothing should say why.
+  if (!releasable)
+    log('::notice::every package is private, so this run publishes nothing (see RELEASING.md).');
+
   if (pendingChangesets(root).length > 0) {
     warnLeftBehind(root, run, log);
 
