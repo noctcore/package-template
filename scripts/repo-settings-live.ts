@@ -110,6 +110,7 @@ export interface LiveRuleset extends Ruleset {
 }
 
 export interface LiveEnvironment {
+  can_admins_bypass?: boolean;
   protection_rules?: {
     type: string;
     wait_timer?: number;

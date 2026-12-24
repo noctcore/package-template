@@ -140,6 +140,7 @@ function matching(): Answers {
     ...heads(CHECKS),
     [`GET ${BASE}/environments`]: ok({ environments: [{ name: 'release' }] }),
     [`GET ${BASE}/environments/release`]: ok({
+      can_admins_bypass: false,
       protection_rules: [{ type: 'required_reviewers', reviewers }],
       deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
     }),
@@ -374,6 +375,7 @@ describe('setup-repo --apply', () => {
         ...matching(),
         [`GET ${BASE}/rulesets/1`]: ok(ruleset),
         [`GET ${BASE}/environments/release`]: ok({
+          can_admins_bypass: true,
           protection_rules: [
             {
               type: 'required_reviewers',
@@ -424,6 +426,7 @@ describe('setup-repo --apply', () => {
           ],
         }),
         [`GET ${BASE}/environments/release`]: ok({
+          can_admins_bypass: false,
           protection_rules: [
             { type: 'wait_timer', wait_timer: 5 },
             {
@@ -456,6 +459,7 @@ describe('setup-repo --apply', () => {
 
     expect(result.writes.find((w) => w.path.endsWith('/release'))?.body).toEqual({
       wait_timer: 5,
+      can_admins_bypass: false,
       prevent_self_review: true,
       reviewers: [{ type: 'User', id: 7 }],
       deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
@@ -526,6 +530,7 @@ describe('setup-repo, what the review found', () => {
 
   const reviewed = (login: string, policy: object | null): Answers[string] =>
     ok({
+      can_admins_bypass: true,
       protection_rules: [
         { type: 'required_reviewers', reviewers: [{ type: 'User', reviewer: { id: 9, login } }] },
       ],
@@ -545,7 +550,7 @@ describe('setup-repo, what the review found', () => {
     expect(result.text).not.toContain('left alone');
     expect(paths(result.writes)).toEqual([`PUT ${env}`, `POST ${env}/deployment-branch-policies`]);
     expect(result.writes[0]?.body).toMatchObject({ reviewers: [{ type: 'User', id: 9 }] });
-    expect(result.text).toContain('Allow administrators to bypass');
+    expect(result.text).toContain('administrators may bypass the protection');
   });
 
   test('ignores case in the names of rulesets, checks, variables, topics and labels', () => {
@@ -819,6 +824,233 @@ describe('setup-repo, what the review found', () => {
     });
 });
 
+describe('setup-repo, what a PUT must not lose', () => {
+  const RELEASE = `GET ${BASE}/environments/release`;
+  const RULESET = `GET ${BASE}/rulesets/1`;
+
+  const environment = (more: object = {}): Answers[string] =>
+    ok({
+      can_admins_bypass: false,
+      protection_rules: [],
+      deployment_branch_policy: null,
+      ...more,
+    });
+
+  /** An environment and a ruleset that both need a PUT. */
+  const unfinished = (): Answers => ({
+    ...matching(),
+    [RELEASE]: environment(),
+    [RULESET]: ok({ ...liveRuleset(), enforcement: 'disabled' }),
+  });
+
+  const PUTS = [`PUT ${BASE}/environments/release`, `PUT ${BASE}/rulesets/1`];
+
+  test('repeats can_admins_bypass, and does not write without it', () => {
+    const kept = run(unfinished(), ['--apply'], NAME);
+
+    expect(kept.writes[0]?.body).toMatchObject({ can_admins_bypass: false });
+    expect(kept.text).not.toContain('administrators may bypass');
+
+    const missing = run(
+      { ...unfinished(), [RELEASE]: environment({ can_admins_bypass: undefined }) },
+      ['--apply'],
+      NAME,
+    );
+
+    expect(missing.text).toContain('can_admins_bypass is not in');
+    expect(paths(missing.writes)).toEqual([PUTS[1] ?? '']);
+    expect(missing.code).toBe(2);
+  });
+
+  for (const [what, more] of [
+    ['mystery', { mystery: true }],
+    ['a_new_rule', { protection_rules: [{ type: 'a_new_rule' }] }],
+    ['new_in_the_rule', { protection_rules: [{ type: 'wait_timer', new_in_the_rule: 1 }] }],
+    [
+      'new_in_the_policy',
+      {
+        deployment_branch_policy: {
+          protected_branches: true,
+          custom_branch_policies: false,
+          new_in_the_policy: 1,
+        },
+      },
+    ],
+  ] as const)
+    test(`does not write an environment with ${what}, which it cannot repeat`, () => {
+      const result = run({ ...unfinished(), [RELEASE]: environment(more) }, ['--apply'], NAME);
+
+      expect(result.text).toContain(`GitHub returns ${what}`);
+      expect(paths(result.writes)).toEqual([PUTS[1] ?? '']);
+      expect(result.code).toBe(2);
+    });
+
+  test('does not write a ruleset with a field it cannot repeat', () => {
+    const ruleset = { ...liveRuleset(), enforcement: 'disabled', mystery: true };
+    const result = run({ ...matching(), [RULESET]: ok(ruleset) }, ['--apply'], NAME);
+
+    expect(result.text).toContain('GitHub returns mystery');
+    expect(result.writes).toEqual([]);
+    expect(result.code).toBe(2);
+  });
+
+  test('repeats what it does not know inside a ruleset and the workflow permissions', () => {
+    const ruleset = liveRuleset() as unknown as Record<string, unknown>;
+    const rules = liveRuleset().rules.map((rule) => ({ ...rule, new_in_the_rule: rule.type }));
+    const { conditions } = liveRuleset();
+
+    const result = run(
+      {
+        ...matching(),
+        [RULESET]: ok({
+          ...ruleset,
+          enforcement: 'disabled',
+          rules,
+          conditions: {
+            new_condition: 1,
+            ref_name: { ...conditions.ref_name, new_in_ref_name: 2 },
+          },
+        }),
+        [`GET ${BASE}/actions/permissions/workflow`]: ok({
+          default_workflow_permissions: 'write',
+          can_approve_pull_request_reviews: true,
+          new_permission: 'x',
+        }),
+      },
+      ['--apply'],
+      NAME,
+    );
+
+    const sent = JSON.stringify(result.writes.map((write) => write.body));
+
+    expect(sent).toContain('"new_permission":"x"');
+    expect(sent).toContain('"new_condition":1');
+    expect(sent).toContain('"new_in_ref_name":2');
+
+    for (const type of ['pull_request', 'required_status_checks', 'deletion'])
+      expect(sent).toContain(`"new_in_the_rule":"${type}"`);
+  });
+
+  /** Changes what GitHub answers when `when` first says so. */
+  function during(
+    answers: Answers,
+    change: Answers,
+    when: 'the question' | 'the first write',
+  ): { code: number; text: string; writes: string[] } {
+    const { gh, calls } = stub(answers);
+    const lines: string[] = [];
+    const apply = (): void => void Object.assign(answers, change);
+
+    const code = main(['--repo', NAME, '--apply'], {
+      gh: (args, input) => {
+        const answer = gh(args, input);
+
+        if (when === 'the first write' && args[3] !== 'GET') apply();
+
+        return answer;
+      },
+      log: (line) => lines.push(line),
+      ask: () => {
+        if (when === 'the question') apply();
+
+        return NAME;
+      },
+      root,
+    });
+
+    return {
+      code,
+      text: lines.join('\n'),
+      writes: paths(calls.filter((call) => call.method !== 'GET')),
+    };
+  }
+
+  const reviewers = [{ type: 'User', reviewer: { id: 9, login: 'octo' } }];
+  const added = liveRuleset();
+
+  added.enforcement = 'disabled';
+  added.rules.push({ type: 'required_signatures' });
+
+  for (const [what, change] of [
+    [
+      'a branch limit',
+      {
+        [RELEASE]: environment({
+          deployment_branch_policy: { protected_branches: true, custom_branch_policies: false },
+        }),
+      },
+    ],
+    [
+      'reviewers',
+      {
+        [RELEASE]: environment({ protection_rules: [{ type: 'required_reviewers', reviewers }] }),
+      },
+    ],
+    ['a rule or a required check', { [RULESET]: ok(added) }],
+  ] as const) {
+    test(`writes nothing when ${what} appears while it waits for the name`, () => {
+      const result = during(unfinished(), change, 'the question');
+
+      expect(result.writes).toEqual([]);
+      expect(result.text).toContain('Nothing was written');
+      expect(result.code).toBe(2);
+    });
+
+    test(`does not overwrite ${what} that appears between two writes`, () => {
+      const answers = {
+        ...unfinished(),
+        [`GET ${BASE}/private-vulnerability-reporting`]: ok({ enabled: false }),
+      };
+
+      const result = during(answers, change, 'the first write');
+      const object = what === 'a rule or a required check' ? PUTS[1] : PUTS[0];
+
+      expect(result.writes).not.toContain(object);
+      expect(result.text).toContain('GitHub changed since the plan was made');
+      expect(result.code).toBe(2);
+    });
+  }
+
+  for (const key of ['delete_branch_on_merge', 'has_issues'])
+    test(`leaves ${key} for a person`, () => {
+      const live = matching()[`GET ${BASE}`]?.body as object;
+
+      const result = run(
+        { ...matching(), [`GET ${BASE}`]: ok({ ...live, [key]: false }) },
+        ['--apply'],
+        NAME,
+      );
+
+      expect(result.text).toContain(`gh api -X PATCH repos/${NAME} -F ${key}=true`);
+      expect(result.writes).toEqual([]);
+    });
+
+  for (const [what, answers] of [
+    ['a new', empty()],
+    ['an existing', unfinished()],
+  ] as const)
+    test(`holds ${what} ruleset back when only merge commits are on`, () => {
+      const live = matching()[`GET ${BASE}`]?.body as object;
+
+      const result = run(
+        {
+          ...answers,
+          [`GET ${BASE}`]: ok({
+            ...live,
+            allow_merge_commit: true,
+            allow_squash_merge: false,
+            allow_rebase_merge: false,
+          }),
+        },
+        ['--apply'],
+        NAME,
+      );
+
+      expect(result.text).toContain('the ruleset is not written');
+      expect(paths(result.writes).join()).not.toContain('rulesets');
+    });
+});
+
 interface Workflow {
   on: Record<string, Record<string, unknown> | null>;
   jobs: Record<
@@ -888,7 +1120,9 @@ describe('.github/settings', () => {
     const labeler = Object.keys(Bun.YAML.parse(read('.github/labeler.yml')) as object);
 
     // The list a person is told to create in RELEASING.md.
-    const step = /3\. Create the labels[\s\S]*?\n4\. /u.exec(read('RELEASING.md'))?.[0] ?? '';
+    const step =
+      /^\d+\. Create the labels[\s\S]*?(?=^\d+\. )/mu.exec(read('RELEASING.md'))?.[0] ?? '';
+
     const documented = [...step.matchAll(/`([^`]+)`/gu)].map((match) => match[1] ?? '');
 
     const used = [

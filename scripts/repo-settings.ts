@@ -79,8 +79,6 @@ export interface Item {
 }
 
 export interface Write {
-  /** What a person has to look at once this is written. */
-  then?: string;
   method: 'PATCH' | 'POST' | 'PUT';
   /** Below `repos/{owner}/{repo}`. */
   path: string;
