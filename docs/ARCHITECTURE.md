@@ -102,6 +102,17 @@ Any number of packages named `tplpkg-<suffix>`. Each is a copy of `template/pack
 | `bun.lock` | the two entries of `template/package`, once per copy, so the versions stay locked |
 | `bunfig.toml` | nothing, a workspace package is linked and never waits for a release age |
 
+## Repository settings
+
+`scripts/setup-repo.ts` compares GitHub with `.github/settings/`. Init keeps the four files and the
+`scripts/repo-settings*.ts` and `scripts/setup-repo*.ts` files, renames none of them, and only
+replaces the placeholders in them: the description in `repo.json` (escaped as a JSON string) and the
+reviewer in `environments.json`.
+
+Nothing else needs an edit. The `pkg:` labels come from the folders of `packages/`, so extra
+packages get theirs, and `PAGES_ENABLED` is ignored once `docs.yml` is gone. The required checks in
+`ruleset.json` do not depend on the options.
+
 ## Order of work
 
 1. Drop files, blocks and JSON keys, set the docs values, and copy the extra packages with their
