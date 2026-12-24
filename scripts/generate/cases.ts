@@ -11,6 +11,8 @@ export interface Case {
   /** An address, `pages` for the default one, or `none`. */
   readonly docs: string;
   readonly profile: 'neutral' | 'noctcore';
+  /** Whether the ESLint plugins go at the end, and the gate runs once more without them. */
+  readonly dropPlugins: boolean;
 }
 
 const PLAIN = {
@@ -19,6 +21,7 @@ const PLAIN = {
   services: [],
   docs: 'pages',
   profile: 'neutral',
+  dropPlugins: false,
 } as const;
 
 export const CASES: readonly Case[] = [
@@ -32,7 +35,7 @@ export const CASES: readonly Case[] = [
     services: ['redis', 'postgres'],
     docs: 'https://docs.acme.dev/limits',
   },
-  { ...PLAIN, id: 'no-docs', docs: 'none' },
+  { ...PLAIN, id: 'no-docs', docs: 'none', dropPlugins: true },
   { ...PLAIN, id: 'noctcore', profile: 'noctcore' },
   { ...PLAIN, id: 'windows', os: 'windows-latest' },
 ];
