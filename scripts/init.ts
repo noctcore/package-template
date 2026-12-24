@@ -112,7 +112,7 @@ function assertFreshTemplate(): void {
   if (hidden.length === 0) return;
 
   // Two commands: one call with both flags would only clear the last one.
-  const files = hidden.map(quoted).join(' ');
+  const files = hidden.map((path) => quoted(path)).join(' ');
 
   throw new Error(
     'git status does not look at some files, so an edit in them could be lost. Run both:\n' +

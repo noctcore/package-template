@@ -17,9 +17,15 @@ const POLL_MS = 20;
 const BATCH_CHARACTERS = 20_000;
 
 /** One word of a printed command, so that no character in it means anything to the shell. */
-export function quoted(word: string): string {
-  // Windows allows no double quote in a file name, and cmd knows no single quotes.
-  return WINDOWS ? `"${word}"` : `'${word.replaceAll("'", String.raw`'\''`)}'`;
+export function quoted(word: string, windows = WINDOWS): string {
+  if (!windows) return `'${word.replaceAll("'", String.raw`'\''`)}'`;
+
+  // Double quotes work in cmd and in PowerShell, and Windows allows none in a file name. But
+  // PowerShell expands `$` and a backtick in them and ends them at a curly quote. Those names
+  // get single quotes, which cmd does not know: there is no spelling for both.
+  return /[$`\u201c-\u201e]/u.test(word)
+    ? `'${word.replace(/['\u2018-\u201b]/gu, '$&$&')}'`
+    : `"${word}"`;
 }
 
 /** The paths as arguments, split so that each list fits in one command. */
