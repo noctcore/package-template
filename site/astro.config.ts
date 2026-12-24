@@ -30,8 +30,9 @@ export default defineConfig({
       editLink: { baseUrl: 'https://github.com/tplowner/tplpkg/edit/main/site/' },
       expressiveCode: {
         themes: ['github-dark-default', 'github-light'],
-        // No window frame around a command, and a long one wraps instead of hiding its tail.
-        defaultProps: { frame: 'none', overridesByLang: { 'sh,bash,shell': { wrap: true } } },
+        // No window frame around a command. A long line wraps, so a phone hides no code and a block
+        // never has to be scrolled with the keyboard.
+        defaultProps: { frame: 'none', wrap: true },
         styleOverrides: {
           borderRadius: 'var(--docs-radius)',
           borderColor: 'var(--docs-line)',
