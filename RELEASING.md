@@ -23,14 +23,21 @@ The workflow does nothing until you finish these. The order matters.
 
 1. Create the `release` environment (Settings, Environments): yourself as required reviewer,
    deployment branches limited to `main`. A job that names an environment that does not exist makes
-   GitHub create it with no protection.
+   GitHub create it with no protection, so the `plan` job refuses to go on to `publish` when the
+   environment is missing or has no required reviewer. It does not check the branch limit.
 2. Allow GitHub Actions to create pull requests (Settings, Actions, General).
-3. Create the labels `release` and `dependencies`, if they do not exist.
-4. Remove `"private": true` from each package you want to publish, in a pull request with a
+3. Create the labels the workflows, issue forms and Dependabot use, if they do not exist:
+   `release`, `dependencies`, `ci`, `bug`, `enhancement`, `documentation`, `area: testing`,
+   `area: docs` and one `pkg:` label per package (`pkg: tplpkg`, as in `.github/labeler.yml`).
+4. Turn on the dependency graph (Settings, Code security). The `dependency review` check fails
+   without it. A private repository also needs GitHub code scanning: without it the `zizmor`,
+   CodeQL and `dependency review` checks are red.
+5. Remove `"private": true` from each package you want to publish, in a pull request with a
    changeset. A private package is never published, and its version is not raised.
-5. Create each package name on npm with a placeholder publish (see [npm](#npm)).
-6. Set the repository variable `RELEASES_ENABLED` to `true` (Settings, Secrets and variables,
-   Actions, Variables). This also turns on the Scorecard workflow.
+6. Create each package name on npm with a placeholder publish (see [npm](#npm)).
+7. Set the repository variable `RELEASES_ENABLED` to `true` (Settings, Secrets and variables,
+   Actions, Variables). This also turns on the Scorecard workflow. Setting a variable starts
+   nothing, so start the `release` workflow by hand from `main` (Actions, release, Run workflow).
 
 ## The release approval
 
@@ -39,7 +46,7 @@ environment. It stops until the run is approved in the Actions UI, or a reposito
 the protection. A push with nothing to publish skips it, so nobody is asked to approve nothing.
 
 A manual run from `main` reaches `publish`, and asks for the approval, only when no changesets are
-pending. With changesets pending it only updates the Version Packages pull request (with only empty
+pending and at least one package is public. With changesets pending it only updates the Version Packages pull request (with only empty
 changesets pending it does nothing). A manual run from any other branch does nothing.
 
 A `publish` run that waits for its approval holds the workflow's concurrency group, so a later push
@@ -51,12 +58,17 @@ right after a release, reject it.
 
 ## Recovery
 
+- **A queued run was cancelled because a newer push replaced it** (GitHub keeps one waiting run per
+  concurrency group), and it should have published: treat it as a rejected one, below.
 - **A publish was rejected, or failed before any package was published, and nothing new is pending
   on `main`:** run the `release` workflow by hand from `main` and approve `publish`.
 - **The same, but a new changeset has landed on `main` since:** a manual run no longer reaches
   `publish`. Re-run the original run from its page under Actions. A re-run plans at that run's own
-  commit, where nothing was pending. Do not re-run an old run once a newer version of one of its
-  packages is on npm: it would publish the older one as `latest`.
+  commit, where nothing was pending. The `plan` job of the newer run warns about the version it
+  leaves unpublished.
+- **Never re-run an old publish after a newer version of one of its packages is out:** it may move
+  the `latest` tag back to the older version (inferred from `changeset publish` tagging what it
+  publishes as `latest`; not tested).
 - **A publish stopped part way:** re-run the original run from its page under Actions. Do not start
   a manual run: when `main` has moved, it would tag the remaining packages on another commit. The
   re-run publishes the rest and skips what is on npm. If the GitHub release is still missing
@@ -66,6 +78,11 @@ right after a release, reject it.
   does nothing when the release is already there. With a changeset pending on `main`, a manual run
   does not get there: on an up to date `main` with the tags fetched, run
   `bun run release-notes release --recover` (needs `gh auth login`).
+
+GitHub re-runs a workflow run only up to
+[30 days after its first run](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs);
+after that, a manual run from `main` still publishes the version while no changesets are pending,
+and otherwise it stays unpublished and its changes ship with that package's next version.
 
 Never run `npm publish` by hand for a real version, and never push release tags by hand.
 
