@@ -4,13 +4,18 @@
  *
  * - `changesets=true`: pending changesets exist, so the version job runs (no approval
  *   needed, nothing is published). It opens or updates the Version Packages PR, except
- *   when every pending changeset is empty: then the action opens none.
+ *   when every pending changeset is empty: then the action opens none. npm is still
+ *   asked, only to print a `::warning::` for a version it does not have: this run
+ *   will not publish it. A lookup that fails here warns and does not fail the run.
  * - `unpublished=true`: no changesets are pending and at least one public package
  *   has a version npm does not know yet, so the publish job (which waits for the
  *   `release` environment) has something to do. Each package is asked for, so a
  *   publish that stopped half way is still seen. A `private` package is never
  *   asked for and never published.
  * - both false: nothing to do, and nobody is asked for an approval.
+ * - `releasable=true`: at least one package is public. While every package is
+ *   private no run reaches the publish job, a manual one included, so the job can
+ *   never make GitHub create its environment.
  *
  * npm is asked with `npm view <name>@<version> version` (no token, no shell): exit 0
  * with the version on stdout means published, an E404 means not on npm, and anything
@@ -22,7 +27,7 @@
  * and version read from each manifest must look like a package name and a semver
  * version before they reach the command.
  *
- * With GITHUB_OUTPUT set (in the workflow) the two values are appended to it; the
+ * With GITHUB_OUTPUT set (in the workflow) the three values are appended to it; the
  * values are always printed too, so `bun scripts/release-plan.ts` shows the plan
  * locally.
  */
@@ -214,6 +219,32 @@ function fetchRemoteTags(run: Runner): () => Set<string> {
 export interface Plan {
   changesets: boolean;
   unpublished: boolean;
+  releasable: boolean;
+}
+
+function unpublishedVersions(root: string, run: Runner, log: (line: string) => void): Manifest[] {
+  const remoteTags = fetchRemoteTags(run);
+
+  return publicPackages(root).filter((manifest) => !isPublished(manifest, run, remoteTags, log));
+}
+
+/**
+ * A run that takes the version path publishes nothing, so a version left over from
+ * a publish that did not finish would otherwise go unnoticed.
+ */
+function warnLeftBehind(root: string, run: Runner, log: (line: string) => void): void {
+  try {
+    for (const { name, version } of unpublishedVersions(root, run, log))
+      log(
+        `::warning::${name}@${version} is not on npm and this run will not publish it, ` +
+          'because changesets are pending. Re-run the original run that should have published ' +
+          'it, from the Actions page (see RELEASING.md).',
+      );
+  } catch (error) {
+    const reason = String(error).replace(/\s+/gu, ' ');
+
+    log(`::warning::could not check npm for versions this run leaves unpublished: ${reason}`);
+  }
 }
 
 /** Reads the tree at `root` and says which path a push to main takes. */
@@ -222,24 +253,25 @@ export function planRelease(
   run: Runner,
   log: (line: string) => void = console.log,
 ): Plan {
-  if (pendingChangesets(root).length > 0) return { changesets: true, unpublished: false };
+  const releasable = publicPackages(root).length > 0;
 
-  const remoteTags = fetchRemoteTags(run);
-  let unpublished = false;
+  if (pendingChangesets(root).length > 0) {
+    warnLeftBehind(root, run, log);
 
-  for (const manifest of publicPackages(root)) {
-    if (isPublished(manifest, run, remoteTags, log)) continue;
-
-    unpublished = true;
-    log(`not on npm yet: ${manifest.name}@${manifest.version}`);
+    return { changesets: true, unpublished: false, releasable };
   }
 
-  return { changesets: false, unpublished };
+  const waiting = unpublishedVersions(root, run, log);
+
+  for (const { name, version } of waiting) log(`not on npm yet: ${name}@${version}`);
+
+  return { changesets: false, unpublished: waiting.length > 0, releasable };
 }
 
 function main(): void {
-  const { changesets, unpublished } = planRelease(ROOT, runCommand);
-  const lines = [`changesets=${changesets}`, `unpublished=${unpublished}`];
+  const lines = Object.entries(planRelease(ROOT, runCommand)).map(
+    ([key, value]) => `${key}=${String(value)}`,
+  );
 
   console.log(lines.join('\n'));
 
