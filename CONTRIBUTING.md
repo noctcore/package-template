@@ -18,7 +18,7 @@ packages/tplpkg/tests/traps    one numbered test per trap, listed in TRAPS.md
 packages/tplpkg/tests/integration   *.int.test.ts against real services
 <!-- tpl:end -->
 api/                           the public API as a report, one file per entry point
-scripts/                       the checks `bun run gate` runs
+scripts/                       the checks of `bun run gate`, the release steps, the repository settings
 ```
 
 ## Checks
