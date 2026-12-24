@@ -5,7 +5,10 @@ name: release
 #
 #   plan     Decides the path from the tree (`scripts/release-plan.ts`): changesets
 #            pending, or no changesets and a package version npm does not have yet,
-#            or neither. It holds a read token and nothing else.
+#            or neither. When the run would publish, it also refuses to go on unless
+#            the `release` environment exists with a required reviewer
+#            (`scripts/release-environment.ts`). It holds a read token and nothing
+#            else.
 #   version  Runs when changesets are pending. The Changesets action opens or updates
 #            the "Version Packages" PR. Its version step (`bun run version-packages`,
 #            which runs `harness release-notes version`) reads the pending changesets
@@ -68,9 +71,11 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read # checkout
+      actions: read # read the release environment
     outputs:
       changesets: ${{ steps.plan.outputs.changesets }}
       unpublished: ${{ steps.plan.outputs.unpublished }}
+      releasable: ${{ steps.plan.outputs.releasable }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,6 +87,15 @@ jobs:
       - name: Decide between the Version Packages PR and publishing
         id: plan
         run: bun scripts/release-plan.ts
+      # The publish job names the environment, and GitHub creates a missing one
+      # with no protection. This stops the run before that job.
+      - name: Require a protected release environment
+        if: >-
+          steps.plan.outputs.changesets == 'false' && steps.plan.outputs.releasable == 'true'
+          && (steps.plan.outputs.unpublished == 'true' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/release-environment.ts
 
   version:
     name: version packages PR
@@ -133,7 +147,8 @@ jobs:
     # The variable is asked again here: this job names the environment.
     if: >-
       vars.RELEASES_ENABLED == 'true' && needs.plan.outputs.changesets == 'false'
-      && (needs.plan.outputs.unpublished == 'true' || github.event_name == 'workflow_dispatch')
+      && (needs.plan.outputs.unpublished == 'true'
+      || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.releasable == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # Waits here for the environment's required reviewer. The prompt appears only when

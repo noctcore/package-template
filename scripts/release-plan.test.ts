@@ -180,12 +180,38 @@ describe('planRelease', () => {
     return { run, calls };
   }
 
-  test('pending changesets take the Version Packages path and ask nobody', () => {
-    const { run, calls } = registry([]);
+  test('pending changesets take the Version Packages path, silently when npm has all', () => {
+    const { run } = registry(['@acme/limits@0.12.0']);
+    const lines: string[] = [];
     const root = tree(['quiet-owls-sing.md'], [core]);
+    const plan = planRelease(root, run, (line) => lines.push(line));
 
-    expect(planRelease(root, run, quiet)).toEqual({ changesets: true, unpublished: false });
-    expect(calls).toEqual([]);
+    expect(plan).toEqual({ changesets: true, unpublished: false, releasable: true });
+    expect(lines).toEqual([]);
+  });
+
+  test('pending changesets with a version npm lacks warn, with the same outputs', () => {
+    const { run } = registry(['@acme/limits@0.12.0']);
+    const lines: string[] = [];
+    const root = tree(['quiet-owls-sing.md'], [core, adapter]);
+    const plan = planRelease(root, run, (line) => lines.push(line));
+
+    expect(plan).toEqual({ changesets: true, unpublished: false, releasable: true });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toStartWith('::warning::@acme/limits-redis@0.2.0 is not on npm');
+    expect(lines[0]).toContain('Re-run the original run');
+  });
+
+  test('a failing lookup on the version path warns and does not fail the plan', () => {
+    const run = runner({ status: 1, stdout: '', stderr: 'npm error\ncode ENOTFOUND' });
+    const lines: string[] = [];
+    const root = tree(['quiet-owls-sing.md'], [core]);
+    const plan = planRelease(root, run, (line) => lines.push(line));
+
+    expect(plan).toEqual({ changesets: true, unpublished: false, releasable: true });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toStartWith('::warning::could not check npm');
+    expect(lines[0]).not.toContain('\n');
   });
 
   test('no changesets and one version npm does not have is unpublished', () => {
@@ -193,7 +219,7 @@ describe('planRelease', () => {
     const lines: string[] = [];
     const plan = planRelease(tree([], [core, adapter]), run, (line) => lines.push(line));
 
-    expect(plan).toEqual({ changesets: false, unpublished: true });
+    expect(plan).toEqual({ changesets: false, unpublished: true, releasable: true });
     expect(lines).toEqual(['not on npm yet: @acme/limits-redis@0.2.0']);
   });
 
@@ -201,7 +227,7 @@ describe('planRelease', () => {
     const { run } = registry(['@acme/limits@0.12.0', '@acme/limits-redis@0.2.0']);
     const plan = planRelease(tree([], [core, adapter]), run, quiet);
 
-    expect(plan).toEqual({ changesets: false, unpublished: false });
+    expect(plan).toEqual({ changesets: false, unpublished: false, releasable: true });
   });
 
   test('a repo whose packages are all private publishes nothing and asks nobody', () => {
@@ -215,7 +241,12 @@ describe('planRelease', () => {
       ],
     );
 
-    expect(planRelease(root, run, quiet)).toEqual({ changesets: false, unpublished: false });
+    expect(planRelease(root, run, quiet)).toEqual({
+      changesets: false,
+      unpublished: false,
+      releasable: false,
+    });
+
     expect(calls).toEqual([]);
   });
 
@@ -226,6 +257,7 @@ describe('planRelease', () => {
     expect(planRelease(tree([], [core, hidden]), run, quiet)).toEqual({
       changesets: false,
       unpublished: false,
+      releasable: true,
     });
 
     expect(calls).toEqual(['npm view @acme/limits@0.12.0 version']);
@@ -349,9 +381,15 @@ describe('release-plan.ts run by the workflow', () => {
         [...new Set([...workflow.matchAll(pattern)].map((match) => match[1] ?? ''))].sort();
 
       expect(status).toBe(0);
-      expect(written).toBe('changesets=true\nunpublished=false\n');
+      expect(written).toBe('changesets=true\nunpublished=false\nreleasable=true\n');
       expect(read(/needs\.plan\.outputs\.(\w+)/gu)).toEqual([...keys].sort());
-      expect(read(/steps\.plan\.outputs\.(\w+)/gu)).toEqual([...keys].sort());
+
+      const { jobs } = Bun.YAML.parse(workflow) as { jobs: { plan: { outputs: unknown } } };
+
+      // Name to step output, so two swapped keys cannot pass.
+      expect(jobs.plan.outputs).toEqual(
+        Object.fromEntries(keys.map((key) => [key, `\${{ steps.plan.outputs.${key} }}`])),
+      );
     },
     SLOW,
   );
@@ -362,7 +400,7 @@ describe('release-plan.ts run by the workflow', () => {
       const { status, written } = await execute(repo([], [core], 'bare'), 404);
 
       expect(status).toBe(0);
-      expect(written).toBe('changesets=false\nunpublished=true\n');
+      expect(written).toBe('changesets=false\nunpublished=true\nreleasable=true\n');
     },
     SLOW,
   );
@@ -388,4 +426,95 @@ describe('release-plan.ts run by the workflow', () => {
     },
     SLOW,
   );
+});
+
+interface Job {
+  if?: string;
+  needs?: string;
+  environment?: unknown;
+  permissions?: unknown;
+  steps: { id?: string; if?: string; run?: string }[];
+}
+
+interface Workflow {
+  permissions?: unknown;
+  jobs: Record<string, Job>;
+}
+
+function workflowFile(name: string): Workflow {
+  const file = new URL(`../.github/workflows/${name}`, import.meta.url);
+
+  return Bun.YAML.parse(readFileSync(file, 'utf8')) as Workflow;
+}
+
+/** The approval holds only while the workflow keeps this shape. */
+describe('release.yml guards the approval', () => {
+  const workflow = workflowFile('release.yml');
+  const { plan, version, publish } = workflow.jobs;
+  const enabled = "vars.RELEASES_ENABLED == 'true'";
+
+  test('publish runs in the release environment, and no other job names one', () => {
+    const named = Object.entries(workflow.jobs).filter(([, job]) => job.environment !== undefined);
+
+    expect(publish?.environment).toBe('release');
+    expect(named.map(([name]) => name)).toEqual(['publish']);
+  });
+
+  test('only publish holds id-token: write', () => {
+    expect(workflow.permissions).toEqual({});
+
+    const holders = Object.entries(workflow.jobs)
+      .filter(([, job]) => {
+        // A missing block or `write-all` would hand out the token without naming it.
+        if (typeof job.permissions !== 'object' || job.permissions === null) return true;
+
+        return 'id-token' in job.permissions;
+      })
+      .map(([name]) => name);
+
+    expect(holders).toEqual(['publish']);
+  });
+
+  test('plan waits for the variable and keeps to main', () => {
+    expect(plan?.if).toBe(`${enabled} && github.ref == 'refs/heads/main'`);
+  });
+
+  test('version asks for the variable and runs only on pending changesets', () => {
+    expect(version?.needs).toBe('plan');
+    expect(version?.if).toBe(`${enabled} && needs.plan.outputs.changesets == 'true'`);
+  });
+
+  test('publish asks for the variable and runs only for a public package', () => {
+    expect(publish?.needs).toBe('plan');
+
+    expect(publish?.if).toBe(
+      `${enabled} && needs.plan.outputs.changesets == 'false' && ` +
+        "(needs.plan.outputs.unpublished == 'true' || " +
+        "(github.event_name == 'workflow_dispatch' && needs.plan.outputs.releasable == 'true'))",
+    );
+  });
+
+  test('the plan step runs this script', () => {
+    const step = plan?.steps.find((candidate) => candidate.id === 'plan');
+
+    expect(step?.run).toBe('bun scripts/release-plan.ts');
+  });
+
+  test('plan checks the environment whenever publish would run', () => {
+    const step = plan?.steps.find(
+      (candidate) => candidate.run === 'bun scripts/release-environment.ts',
+    );
+
+    expect(plan?.permissions).toEqual({ actions: 'read', contents: 'read' });
+
+    expect(step?.if?.trim()).toBe(
+      "steps.plan.outputs.changesets == 'false' && " +
+        "steps.plan.outputs.releasable == 'true' && " +
+        "(steps.plan.outputs.unpublished == 'true' || github.event_name == 'workflow_dispatch')",
+    );
+  });
+
+  test('the Scorecard job waits for the variable too', () => {
+    expect(workflowFile('scorecard.yml').jobs['analysis']?.if).toBe(enabled);
+  });
 });
