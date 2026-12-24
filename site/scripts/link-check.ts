@@ -1,0 +1,267 @@
+/**
+ * The link checks behind check-build.ts, kept free of I/O so they can be tested.
+ *
+ * HTML is read with a small linear scanner over real start tags. A regex over
+ * the whole document would also match markup shown as text inside <code>
+ * (quotes are not escaped in text nodes), and a nested-quantifier regex risks
+ * polynomial backtracking. Text `<` is always emitted as `&lt;`, so a `<`
+ * followed by a letter starts a tag; <script> and <style> bodies are skipped.
+ */
+
+import type { DocsUrl } from '../docs-url';
+
+export interface StartTag {
+  readonly name: string;
+  readonly attributes: ReadonlyMap<string, string>;
+}
+
+const RAW_TEXT = new Set(['script', 'style']);
+const ENTITIES: Readonly<Record<string, string>> = {
+  amp: '&',
+  quot: '"',
+  apos: "'",
+  lt: '<',
+  gt: '>',
+};
+
+function isLetter(char: string | undefined): boolean {
+  return char !== undefined && /[A-Za-z]/u.test(char);
+}
+
+function isSpace(char: string | undefined): boolean {
+  return char === ' ' || char === '\n' || char === '\t' || char === '\r' || char === '\f';
+}
+
+/** Decodes the character references that appear in attribute values. */
+export function decodeEntities(value: string): string {
+  return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/giu, (match, ref: string) => {
+    if (ref[0] === '#') {
+      const code =
+        ref[1] === 'x' || ref[1] === 'X' ? parseInt(ref.slice(2), 16) : Number(ref.slice(1));
+
+      return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+    }
+
+    return ENTITIES[ref.toLowerCase()] ?? match;
+  });
+}
+
+/** Every start tag in the document, in order, with its attributes. */
+export function scanStartTags(html: string): StartTag[] {
+  const tags: StartTag[] = [];
+  const lower = html.toLowerCase();
+  let i = 0;
+
+  while (i < html.length) {
+    const open = html.indexOf('<', i);
+
+    if (open === -1) break;
+
+    if (html.startsWith('<!--', open)) {
+      const close = html.indexOf('-->', open + 4);
+
+      i = close === -1 ? html.length : close + 3;
+      continue;
+    }
+
+    if (!isLetter(html[open + 1])) {
+      // An end tag, a doctype or a stray `<`: nothing to collect.
+      i = open + 1;
+      continue;
+    }
+
+    let j = open + 1;
+
+    while (j < html.length && !isSpace(html[j]) && html[j] !== '>' && html[j] !== '/') j++;
+
+    const name = html.slice(open + 1, j).toLowerCase();
+    const attributes = new Map<string, string>();
+
+    while (j < html.length && html[j] !== '>') {
+      if (isSpace(html[j]) || html[j] === '/') {
+        j++;
+        continue;
+      }
+
+      const nameStart = j;
+
+      while (j < html.length && !isSpace(html[j]) && !'=>/'.includes(html[j] ?? '')) j++;
+
+      const attribute = html.slice(nameStart, j).toLowerCase();
+
+      while (isSpace(html[j])) j++;
+
+      let value = '';
+
+      if (html[j] === '=') {
+        j++;
+
+        while (isSpace(html[j])) j++;
+
+        const quote = html[j];
+
+        if (quote === '"' || quote === "'") {
+          const end = html.indexOf(quote, j + 1);
+          const stop = end === -1 ? html.length : end;
+
+          value = html.slice(j + 1, stop);
+          j = stop + 1;
+        } else {
+          const valueStart = j;
+
+          while (j < html.length && !isSpace(html[j]) && html[j] !== '>') j++;
+
+          value = html.slice(valueStart, j);
+        }
+      }
+
+      if (attribute !== '' && !attributes.has(attribute))
+        attributes.set(attribute, decodeEntities(value));
+    }
+
+    tags.push({ name, attributes });
+    i = j + 1;
+
+    if (RAW_TEXT.has(name)) {
+      const close = lower.indexOf(`</${name}`, i);
+
+      i = close === -1 ? html.length : close;
+    }
+  }
+
+  return tags;
+}
+
+/** The fragment targets a page defines: every `id`, and `name` on anchors. */
+export function collectIds(tags: readonly StartTag[]): Set<string> {
+  const ids = new Set<string>();
+
+  for (const tag of tags) {
+    const id = tag.attributes.get('id');
+
+    if (id) ids.add(id);
+
+    const name = tag.name === 'a' ? tag.attributes.get('name') : undefined;
+
+    if (name) ids.add(name);
+  }
+
+  return ids;
+}
+
+/** Every `href` and `src` value in the document's start tags. */
+export function collectReferences(tags: readonly StartTag[]): string[] {
+  const refs: string[] = [];
+
+  for (const tag of tags) {
+    for (const attribute of ['href', 'src']) {
+      const value = tag.attributes.get(attribute);
+
+      if (value !== undefined) refs.push(value);
+    }
+  }
+
+  return refs;
+}
+
+export interface Page {
+  /** The page's path with the base, as it is served (for example `/limits/learn/traps/`). */
+  readonly path: string;
+  readonly html: string;
+}
+
+/** A link to the site from a file that is not a page of it. */
+export interface OutsideLink {
+  readonly from: string;
+  readonly url: string;
+}
+
+export interface SiteCheckOptions extends DocsUrl {
+  /** Whether a path with the base (without query or fragment) is an emitted file. */
+  readonly exists: (pathname: string) => boolean;
+  readonly links?: readonly OutsideLink[];
+}
+
+export interface SiteCheckResult {
+  readonly failures: string[];
+  readonly checked: number;
+}
+
+/** Every address under `site` that a text mentions. */
+export function siteLinks(text: string, { origin, base }: DocsUrl): string[] {
+  const site = `${origin}${base}`;
+
+  return [...text.matchAll(/https?:\/\/[^\s<>()"'`|\\]+/gu)]
+    .map(([url]) => url.replace(/[.,:;]+$/u, ''))
+    .filter((url) => url === site || url.startsWith(`${site}/`));
+}
+
+function decode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * Checks every link to the site, written as a path, relative to its page or as a full address:
+ * it sits under the base and resolves to an emitted file, and its `#fragment` names an id the
+ * target page defines. Links to other sites are left alone.
+ */
+export function checkSite(pages: readonly Page[], options: SiteCheckOptions): SiteCheckResult {
+  const { origin, base, exists, links = [] } = options;
+  const failures: string[] = [];
+  const idsByPath = new Map<string, Set<string>>();
+  let checked = 0;
+
+  const references = links.map(({ from, url }) => ({ from, ref: url, resolved: url }));
+
+  for (const page of pages) {
+    const tags = scanStartTags(page.html);
+
+    idsByPath.set(page.path, collectIds(tags));
+
+    for (const ref of collectReferences(tags)) {
+      references.push({ from: page.path, ref, resolved: `${origin}${page.path}` });
+    }
+  }
+
+  for (const { from, ref, resolved } of references) {
+    if (!URL.canParse(ref, resolved)) {
+      failures.push(`${from}: "${ref}" is not a link`);
+      continue;
+    }
+
+    const { origin: target, pathname, hash } = new URL(ref, resolved);
+
+    if (target !== origin) continue;
+
+    if (pathname !== base && !pathname.startsWith(`${base}/`)) {
+      // A full address on the same host can be another project; a path was meant for this site.
+      if (!/^[a-z]+:/iu.test(ref)) {
+        checked++;
+        failures.push(`${from}: "${ref}" is outside the ${base}/ base`);
+      }
+
+      continue;
+    }
+
+    checked++;
+
+    if (!exists(pathname)) {
+      failures.push(`${from}: "${ref}" does not resolve to an emitted file`);
+      continue;
+    }
+
+    const fragment = decode(hash.slice(1));
+    const ids = idsByPath.get(pathname) ?? idsByPath.get(`${pathname}/`);
+
+    // `#_top` is Starlight's skip target and always works.
+    if (fragment !== '' && fragment !== '_top' && ids && !ids.has(fragment)) {
+      failures.push(`${from}: "${ref}" names no id on that page`);
+    }
+  }
+
+  return { failures, checked };
+}
