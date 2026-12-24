@@ -15,7 +15,7 @@ deletes it. `scripts/init/plan.test.ts` holds the real files to it.
 | `TPLPKG` | the same name in CONSTANT_CASE, for environment variables | `RATE_LIMIT` |
 | `tplsuffix` | the last part of an extra package's name, in `template/package/` and in its two `bun.lock` entries | `testing` |
 | `tplowner` | GitHub owner of the repository | `acme` |
-| `tplmaintainer` | GitHub login for CODEOWNERS and Dependabot | `jane` |
+| `tplmaintainer` | GitHub login that owns the code, reviews the `release` environment, and gets the Dependabot and Version Packages pull requests | `jane` |
 | `tplholder` | licence holder | `Jane Doe` |
 | `tplyear` | the year init runs in | `2027` |
 | `Tpldescription.` | one-sentence description, with its full stop | |
