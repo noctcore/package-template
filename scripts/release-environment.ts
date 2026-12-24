@@ -32,7 +32,12 @@ const CREATE =
   'Under Settings, Environments, create `release` with a required reviewer and deployment ' +
   `branches limited to main, ${THEN}.`;
 
-const PERMISSION = `Check that the plan job has \`actions: read\`, ${THEN}.`;
+// A re-run uses the workflow file of its own commit, so it never sees a fix.
+const PERMISSION =
+  'Check that the plan job has `actions: read`. If it is missing, add it on main and start the ' +
+  '`release` workflow by hand from main: a re-run uses the old workflow file. If it is there, ' +
+  `${THEN}.`;
+
 const RETRY = 'Re-run this run. If it keeps failing, see https://www.githubstatus.com.';
 
 /** What is wrong with the API's answer, or undefined when publishing is gated. */

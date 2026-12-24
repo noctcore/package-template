@@ -97,6 +97,13 @@ describe('the release environment check', () => {
         expect(result.output).not.toContain(other);
     });
 
+  test('says a missing permission is fixed on main, not by a re-run', async () => {
+    const result = await check({ status: 403 });
+
+    expect(result.output).toContain('add it on main');
+    expect(result.output).toContain('a re-run uses the old workflow file');
+  });
+
   test('fails without a repository to ask about', async () => {
     const result = await check({ status: 200, body: gated }, '');
 
