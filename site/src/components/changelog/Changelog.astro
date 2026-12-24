@@ -118,9 +118,6 @@ const jumps = [
         <header class="cl-head">
           <h2 id={s.id}>
             {heading(s)}
-            <a class="cl-anchor" href={`#${s.id}`} aria-label={`Link to ${heading(s)}`}>
-              #
-            </a>
           </h2>
           {independent ? (
             <a class="cl-tag" href={`${REPO}/releases/tag/${s.title}`}>
@@ -129,6 +126,9 @@ const jumps = [
           ) : (
             <time datetime={s.date}>{formatDate(s.date)}</time>
           )}
+          <a class="cl-anchor" href={`#${s.id}`} aria-label={`Link to ${heading(s)}`}>
+            #
+          </a>
           {s.packages.length > 0 && (
             <ul class="cl-published" aria-label="Published">
               {s.packages.map((pkg) => (
@@ -145,7 +145,8 @@ const jumps = [
 
         {s.groups.map((group) =>
           group.kind === 'behaviour' ? (
-            <Aside type="caution" title={group.title}>
+            /* The title names the landmark, so it has to differ from release to release. */
+            <Aside type="caution" title={`${group.title}: ${heading(s)}`}>
               <ul class="cl-list">
                 {group.entries.map((entry) => (
                   <Entry entry={entry} />
@@ -198,10 +199,10 @@ const jumps = [
         <header class="cl-head">
           <h2 id={summarised.id}>
             {summarised.from} to {summarised.to}
-            <a class="cl-anchor" href={`#${summarised.id}`} aria-label="Link to the earliest releases">
-              #
-            </a>
           </h2>
+          <a class="cl-anchor" href={`#${summarised.id}`} aria-label="Link to the earliest releases">
+            #
+          </a>
         </header>
         <div class="cl-prose" set:html={renderBlock(summarised.text)} />
       </section>
