@@ -8,7 +8,8 @@
   },
   "workspaces": [
     "packages/*",
-    "template/package"
+    "template/package",
+    "site"
   ],
   "scripts": {
     "build": "bun run --filter './packages/*' build",
@@ -23,6 +24,9 @@
     "check:deps": "bun scripts/check-runtime-deps.ts",
     "check:workflows": "bun scripts/check-workflows.ts",
     "api:update": "bun scripts/api-snapshot.ts",
+    "docs:dev": "bun run --filter site dev",
+    "docs:build": "bun run --filter site docs:build",
+    "docs:preview": "bun run --filter site preview",
     "gate": "bun run format:check && bun run build && bun run typecheck && bun run lint && bun run check:api && bun run check:deps && bun run check:workflows && bun run check:package && bun run check:changesets && bun run test && bun run test:integration",
     "changeset": "changeset",
     "version-packages": "harness release-notes version && bun install --lockfile-only && bun install --lockfile-only",
