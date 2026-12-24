@@ -27,8 +27,15 @@ Pending changesets combine: two minors waiting at once release as one minor.
 
 ## The first day
 
-Start when the code is on `main` on GitHub. You need admin rights on the repository, and `gh` logged
-in (`gh auth login`).
+Start when the code is on `main` on GitHub, in a **public** repository. A release needs both:
+
+- The workflows and the `release` environment name `main`. If the default branch has another name,
+  rename it under Settings, General.
+- GitHub Free, Pro and Team have required reviewers only in public repositories, and npm provenance
+  does not work from a private one. In a private repository the script below writes nothing, and
+  the CodeQL, `dependency review` and `zizmor` checks are red without GitHub's paid code security.
+
+You need admin rights on the repository, and `gh` logged in (`gh auth login`).
 
 1. **Automatic:** the first push runs CI, CodeQL and the workflow linter. The release and Scorecard
    workflows skip their jobs until step 4 of the first release.
@@ -46,23 +53,32 @@ in (`gh auth login`).
    bun scripts/setup-repo.ts --apply
    ```
 
-   This creates the labels, a rule set for `main`, and the `release` environment with
-   `tplmaintainer` as reviewer and `main` as the only branch. It turns on Dependabot alerts, secret
-   scanning and private vulnerability reports. `--apply` never deletes and never loosens a setting.
-   Do not change these settings on GitHub while `--apply` runs: a change made in the moment before a
-   write can be lost.
+   `--apply` writes only what is missing from this list:
+
+   - the description, and the topics if `repo.json` has any
+   - the wiki and merge commits, which it turns off
+   - Dependabot alerts with the dependency graph, secret scanning with push protection, and private
+     vulnerability reports, which it turns on
+   - a read-only token as the default for workflows
+   - the labels in `labels.json`, and one `pkg:` label per package
+   - the `release` environment, with `tplmaintainer` as reviewer and `main` as the only branch
+   - a rule set for `main`: pull requests only, no force push, no deletion, and the checks of step 7
+
+   It never deletes and never loosens a setting. Do not change these settings on GitHub while
+   `--apply` runs: a change made in the moment before a write can be lost.
 4. **You:** do by hand what it prints and does not write. The release needs one of them: tick "Allow
-   GitHub Actions to create and approve pull requests" (Settings, Actions, General). In a new
-   repository it also lists "Automatically delete head branches" (Settings, General, Pull Requests),
-   and the variables that turn on releases and the docs site. Leave the variables for later.
+   GitHub Actions to create and approve pull requests" (Settings, Actions, General). When an
+   organisation owns the repository, its own setting can block that box: an owner allows it first in
+   the settings of the organisation, under Actions, General. In a new repository it also lists
+   "Automatically delete head branches" (Settings, General, Pull Requests), and the variables that
+   turn on releases and the docs site. Leave the variables for later.
 5. **You:** open a first pull request. A good one replaces the example code in `packages/tplpkg/src`
    and `packages/tplpkg/tests`, the trap `T01` with its row in `TRAPS.md`, and the text about claims
    in `README.md`, `CONTRIBUTING.md` and the docs. Fill in "What counts" in
    `SECURITY.md` as well. Run `bun run build` and `bun run api:update` when the public API changed,
    then `bun run gate`.
 6. **Automatic:** the checks run. `ci ok`, `changeset status`, `codeql · javascript-typescript` and
-   `dependency review` have to be green. In a private repository without GitHub's paid code security,
-   the last two and `zizmor` stay red.
+   `dependency review` have to be green.
 7. **You:** require those four checks, now that a pull request has had them. Run the same command
    again, then merge:
 
@@ -109,8 +125,9 @@ placeholder version. The real versions all come from the workflow.
    bun run release:dry-run
    ```
 
-3. **You:** create each package name on npm, logged in (`npm login`) with 2FA. Use a new empty folder
-   outside this repository for each one:
+3. **You:** create each package name on npm, logged in (`npm login`) with 2FA. `@tplscope` has to be
+   your npm user name, or an npm organisation you may publish to. The repository has to be public by
+   now. Use a new empty folder outside this repository for each one:
 
    ```sh
    npm init --yes --scope=@tplscope
@@ -143,7 +160,17 @@ placeholder version. The real versions all come from the workflow.
     npm deprecate @tplscope/tplpkg@0.0.1 "Empty placeholder, use a later version"
     ```
 
-A package you add later needs steps 1, 3 and 8 again.
+### A package you add later
+
+1. **You:** add its name where the packages are listed: `fixed` in `.changeset/config.json`, so it gets
+   the version of the others, `packages` in `.noctcore/release-notes.json`,
+   `scripts/runtime-dependencies.json`, and a `pkg:` label in `.github/labeler.yml`. Create that label
+   with `bun scripts/setup-repo.ts --apply`.
+2. **You:** do step 1 above for it, with a changeset of its own (`bun run changeset`).
+   `.changeset/first-release.md` is used up by the first release.
+3. **You:** create its name on npm (step 3), and merge the Version Packages pull request. While
+   `publish` waits, bind the new package (step 8), then approve the run.
+4. **You:** mark its placeholder as deprecated (step 11).
 
 ## The release approval
 
@@ -194,8 +221,12 @@ Never run `npm publish` by hand for a real version, and never push release tags 
 
 ## npm
 
-Publishing uses npm trusted publishing (GitHub OIDC). There is no npm token in this repository, and
-every version carries provenance.
+Publishing uses npm trusted publishing. There is no npm token in this repository.
+
+- **OIDC** is how the job logs in: GitHub signs a short-lived identity for the run, and npm accepts it
+  in place of a token.
+- **Provenance** is a signed public record of the commit and the workflow that built a version. Every
+  version carries it.
 
 ### Bind each package to the `release` environment
 
@@ -214,8 +245,7 @@ cannot be edited, so adding a bound one beside an unbound one is not enough. **Y
    `npm publish`. The packages are released together, so bind all of them while that one run waits.
 3. **If a connection expired, delete it** before you add it again.
 
-npm does not check the values when you save them (inferred: the docs do not say it does), so a typo
-shows only when the publish fails.
+npm does not check the values when you save them, so a typo shows only when the publish fails.
 
 The same from a terminal, logged in with 2FA. `npm trust` needs npm 11.15.0 or later, which is newer
 than the npm that comes with Node 22; `npm install --global npm@latest` updates it. List the

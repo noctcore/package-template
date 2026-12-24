@@ -89,6 +89,8 @@ export interface Write {
 export interface Result {
   items: Item[];
   writes: Write[];
+  /** Nothing may be written yet, and no name created on npm. An item says why. */
+  hold?: boolean;
 }
 
 // Spelled in two parts, so that init, which replaces placeholders in every file,

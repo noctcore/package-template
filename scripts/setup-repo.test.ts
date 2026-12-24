@@ -113,12 +113,15 @@ const liveRuleset = (): Ruleset & { id: number } => ({
   bypass_actors: [],
 });
 
+const PUBLIC = { private: false, default_branch: 'main' };
+
 /** GitHub exactly as the files describe it. */
 function matching(): Answers {
   const reviewers = [{ type: 'User', reviewer: { id: 7, login: 'Octo' } }];
 
   return {
     [`GET ${BASE}`]: ok({
+      ...PUBLIC,
       ...wanted.repository,
       permissions: { admin: true },
       security_and_analysis: {
@@ -155,6 +158,7 @@ function empty(): Answers {
   return {
     ...matching(),
     [`GET ${BASE}`]: ok({
+      ...PUBLIC,
       description: null,
       has_issues: true,
       has_wiki: true,
@@ -258,7 +262,7 @@ describe('setup-repo, reading', () => {
   test('does not take a 404 for "off" without admin rights', () => {
     const result = run({
       ...matching(),
-      [`GET ${BASE}`]: ok({ ...wanted.repository, permissions: { admin: false } }),
+      [`GET ${BASE}`]: ok({ ...PUBLIC, ...wanted.repository, permissions: { admin: false } }),
       [`GET ${BASE}/vulnerability-alerts`]: { status: 404 },
     });
 
@@ -309,6 +313,44 @@ describe('setup-repo, reading', () => {
   });
 });
 
+describe('setup-repo, a repository that cannot release', () => {
+  const changed = (answers: Answers, more: object): Answers => ({
+    ...answers,
+    [`GET ${BASE}`]: ok({ ...(answers[`GET ${BASE}`]?.body as object), ...more }),
+  });
+
+  for (const [what, more, reason, code] of [
+    ['private', { private: true }, 'differs  repository: it is private', 1],
+    ['not known to be public', { private: undefined }, 'unknown  repository: private', 2],
+  ] as const) {
+    test(`says first that it is ${what}, and gives no npm command`, () => {
+      const result = run(changed(matching(), more));
+      const [, , first] = result.text.split('\n');
+
+      expect(first).toContain(reason);
+      expect(result.text).not.toContain('npm publish');
+      expect(result.text).not.toContain('npm trust');
+      expect(result.code).toBe(code);
+    });
+
+    test(`writes nothing with --apply when it is ${what}`, () => {
+      const result = run(changed(empty(), more), ['--apply'], NAME);
+
+      expect(result.writes).toEqual([]);
+      expect(result.text).toContain('Nothing was written');
+      expect(result.code).toBe(2);
+    });
+  }
+
+  test('says so when the default branch is not main, and renames nothing', () => {
+    const result = run(changed(matching(), { default_branch: 'master' }), ['--apply'], NAME);
+
+    expect(result.text).toContain('the default branch is "master"');
+    expect(result.writes).toEqual([]);
+    expect(result.code).toBe(1);
+  });
+});
+
 describe('setup-repo --apply', () => {
   for (const typed of [null, '', 'limits', 'octo/other'])
     test(`writes nothing when ${JSON.stringify(typed)} is typed`, () => {
@@ -341,6 +383,68 @@ describe('setup-repo --apply', () => {
     });
 
     expect(result.writes.at(-2)?.body).toEqual({ name: 'main', type: 'branch' });
+  });
+
+  test('writes what the list in RELEASING.md says, no more and no less', () => {
+    const list: readonly (readonly [string, readonly string[]])[] = [
+      ['the description', ['description', 'PUT /topics']],
+      ['the wiki and merge commits', ['has_wiki', 'allow_merge_commit']],
+      [
+        'Dependabot alerts',
+        [
+          'PUT /vulnerability-alerts',
+          'secret_scanning',
+          'secret_scanning_push_protection',
+          'PUT /private-vulnerability-reporting',
+        ],
+      ],
+      ['a read-only token', ['PUT /actions/permissions/workflow default_workflow_permissions']],
+      ['the labels', ['POST /labels']],
+      [
+        'the `release` environment',
+        ['PUT /environments/release', 'POST /environments/release/deployment-branch-policies'],
+      ],
+      [
+        'a rule set for `main`',
+        [
+          'POST /rulesets deletion',
+          'POST /rulesets non_fast_forward',
+          'POST /rulesets pull_request',
+          'POST /rulesets required_status_checks',
+        ],
+      ],
+    ];
+
+    const at = fixture();
+    const file = join(at, '.github', 'settings', 'repo.json');
+    const repo = JSON.parse(readFileSync(file, 'utf8')) as { repository: { topics: string[] } };
+
+    repo.repository.topics = ['limits'];
+    writeFileSync(file, JSON.stringify(repo));
+
+    const { writes } = run(empty(), ['--apply'], NAME, at);
+
+    const written = writes.flatMap(({ method, path, body }) => {
+      const to = `${method} ${path.slice(BASE.length)}`;
+      const fields = (body ?? {}) as Record<string, unknown>;
+
+      if (path === BASE)
+        return Object.keys((fields['security_and_analysis'] as object | undefined) ?? fields);
+      if (to === 'POST /rulesets')
+        return (body as Ruleset).rules.map(({ type }) => `${to} ${type}`);
+
+      // The other field of this one is sent back as it was.
+      return to.endsWith('/workflow') ? `${to} default_workflow_permissions` : to;
+    });
+
+    expect([...new Set(written)].sort()).toEqual(list.flatMap(([, keys]) => keys).sort());
+
+    const step = /`--apply` writes[\s\S]*?(?=^\d+\. )/mu.exec(read('RELEASING.md'))?.[0] ?? '';
+    const items = [...step.matchAll(/^ {3}- (.*)$/gmu)].map(([, item = '']) => item);
+
+    expect(items).toHaveLength(list.length);
+
+    for (const [index, [start]] of list.entries()) expect(items[index]).toStartWith(start);
   });
 
   test('stops at the first write GitHub refuses, and exits 2', () => {
