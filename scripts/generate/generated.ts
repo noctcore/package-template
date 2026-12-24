@@ -6,7 +6,7 @@ import { PACKAGE, type Case } from './cases.js';
 import { scanFolder, scanTarballs, type Identity } from './second-scan.js';
 
 function identityOf({ docs, extras }: Case): Identity {
-  const { scope, name, owner, description } = PACKAGE;
+  const { scope, name, owner, description, holder } = PACKAGE;
   const folders = [name, ...extras.map((suffix) => `${name}-${suffix}`)];
 
   const homepages: Readonly<Record<string, string>> = {
@@ -17,6 +17,7 @@ function identityOf({ docs, extras }: Case): Identity {
   return {
     packages: Object.fromEntries(folders.map((folder) => [folder, `@${scope}/${folder}`])),
     description,
+    holder,
     repository: `${owner}/${name}`,
     homepage: homepages[docs] ?? `${docs}/`,
   };
