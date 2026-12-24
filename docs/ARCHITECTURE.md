@@ -155,6 +155,6 @@ Packages stay `"private": true` until their first release, so nothing can publis
 `.github/workflows/template-generate.yml` makes a package for each case in `scripts/generate/cases.ts`
 on every pull request and once a week. Each one is committed, cloned, installed from the lockfile and
 held to its own gate, its docs build, actionlint, zizmor and a second leftover scan. That scan shares
-no code with the one in init, and it reads the packed tarballs too. A last job plants what init has to
-refuse. To run one case here, stage your changes and run
-`bun scripts/generate/package.ts two-packages`.
+no code with the one in init, and it reads the packed tarballs too. Another job plants what init has to
+refuse, and one gives the commands of the guides to bash, zsh and PowerShell. To run one case here,
+stage your changes and run `bun scripts/generate/package.ts two-packages`.

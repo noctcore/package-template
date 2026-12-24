@@ -25,15 +25,21 @@ scripts/                       the checks `bun run gate` runs
 
 ```sh
 bun install
-<!-- tpl:if redis postgres -->
-cp .env.example .env         # the service URLs, matching docker-compose.yml
-bun run services:up          # docker compose
-<!-- tpl:end -->
-bun run gate                 # everything CI runs, in order
-<!-- tpl:if redis postgres -->
-bun run services:down
-<!-- tpl:end -->
+bun run gate
 ```
+
+<!-- tpl:if redis postgres -->
+The integration tests need Docker. Copy the service URLs, start the services before the gate, and stop
+them after it:
+
+```sh
+cp .env.example .env
+bun run services:up
+bun run gate
+bun run services:down
+```
+
+<!-- tpl:end -->
 
 `bun run gate` runs `format:check`, `build`, `typecheck`, `lint`, `check:api`, `check:deps`,
 `check:workflows`, `check:package`, `check:changesets` and `test`.

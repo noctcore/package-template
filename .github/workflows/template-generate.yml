@@ -19,7 +19,8 @@ concurrency:
 # A repository made from the template has this file until init runs, so every job
 # names the one repository it is for.
 jobs:
-  # Each case is a job of its own with nothing cached, so none can lean on another.
+  # Each case is a job of its own and installs every dependency itself, so none can lean on
+  # another. Only the Bun program may come from a cache.
   package:
     name: generate · ${{ matrix.case }}
     if: github.repository == 'noctcore/package-template'
@@ -69,10 +70,27 @@ jobs:
           bun-version: 1.4.2
       - run: bun scripts/generate/planted.ts
 
+  # The commands in the guides, in bash, zsh and PowerShell. macOS has all three.
+  guides:
+    name: generate · commands in the guides
+    if: github.repository == 'noctcore/package-template'
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - run: bun test ./scripts/init/docs-commands.test.ts
+        env:
+          REQUIRE_SHELLS: '1'
+
   # The one check a branch rule needs. A failed, cancelled or skipped job fails it.
   generate-ok:
     name: generate ok
-    needs: [package, planted]
+    needs: [package, planted, guides]
     if: always() && github.repository == 'noctcore/package-template'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
