@@ -4,8 +4,8 @@
  * repository name is typed back. `--apply` never deletes and never loosens a
  * setting; what would do either is printed for a person, as are the npm commands.
  * Do not change these settings on GitHub while `--apply` runs: a change made in
- * the moment before a write can be lost. In a private repository, which cannot
- * release, it writes nothing and prints no npm command.
+ * the moment before a write can be lost. It writes nothing and prints no npm
+ * command while the repository is private or its default branch is not `main`.
  *
  *   bun scripts/setup-repo.ts [--repo owner/name] [--package @scope/name]... [--apply]
  *
@@ -131,7 +131,7 @@ function changed(before: unknown, after: unknown): boolean {
 /** Makes the writes, then reads again, so the exit code says what GitHub has now. */
 function apply(io: Io, repository: string, settings: Settings, result: Result): number {
   if (result.hold) {
-    io.log('Nothing was written: a release needs a public repository, see above.');
+    io.log(`Nothing was written. First ${result.hold.join(', and ')}: see above.`);
 
     return 2;
   }
@@ -240,7 +240,7 @@ export function main(argv: readonly string[], io: Io): number {
 
   io.log('');
 
-  if (result.hold) io.log('The npm steps come once the repository is public.');
+  if (result.hold) io.log(`The npm steps come later. First ${result.hold.join(', and ')}.`);
   else for (const line of npmSteps(repository, packages)) io.log(line);
 
   return code;

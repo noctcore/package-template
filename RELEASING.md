@@ -30,7 +30,7 @@ Pending changesets combine: two minors waiting at once release as one minor.
 Start when the code is on `main` on GitHub, in a **public** repository. A release needs both:
 
 - The workflows and the `release` environment name `main`. If the default branch has another name,
-  rename it under Settings, General.
+  the script below writes nothing and prints the command that changes it.
 - GitHub Free, Pro and Team have required reviewers only in public repositories, and npm provenance
   does not work from a private one. In a private repository the script below writes nothing, and
   the CodeQL, `dependency review` and `zizmor` checks are red without GitHub's paid code security.
