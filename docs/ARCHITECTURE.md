@@ -52,7 +52,7 @@ comments, so JSON files are edited as data; a dependency object left empty is re
 |---|---|---|---|
 | `redis` | services include Redis | `src/redis.ts`, `tests/integration/redis.int.test.ts` | `exports["./redis"]`, `ioredis` in `peerDependencies`, `peerDependenciesMeta`, `devDependencies` and `scripts/runtime-dependencies.json` |
 | `postgres` | services include Postgres | `src/postgres.ts`, `tests/integration/postgres.int.test.ts` | `exports["./postgres"]`, `pg` and `@types/pg` in `devDependencies` |
-| `docs` | a docs site is wanted | `site/`, `.github/workflows/docs.yml` | the `site` workspace and the `docs:*` scripts in the root `package.json` |
+| `docs` | a docs site is wanted | `site/`, `.github/workflows/docs.yml`, `scripts/docs-workflow.test.ts` | the `site` workspace and the `docs:*` scripts in the root `package.json` |
 | `no-docs` | `docs` is off | | |
 | `noctcore` | the profile is `noctcore`, not `neutral` | | |
 
@@ -84,7 +84,7 @@ Any number of packages named `tplpkg-<suffix>`. Each is a copy of `template/pack
 | `.noctcore/release-notes.json` | its npm name in `packages`; `label` becomes `` `@tplscope/tplpkg*` `` |
 | `scripts/runtime-dependencies.json` | its npm name with three empty lists |
 | `.github/ISSUE_TEMPLATE/bug_report.yml` | its npm name in the `package` options, under the first one |
-| `.github/labeler.yml` | a `pkg: tplpkg-<suffix>` label for its folder, once that file exists |
+| `.github/labeler.yml` | a `pkg: tplpkg-<suffix>` label for its folder |
 | `api/` | nothing by hand, `api:update` writes the report |
 | `bunfig.toml` | nothing, a workspace package is linked and never waits for a release age |
 
