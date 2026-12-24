@@ -49,17 +49,16 @@ function run(cwd: string, command: string, ...args: string[]) {
   return { status, output: `${stdout}${stderr}` };
 }
 
-/** A command from the output of init, typed into the shell of the system. */
+/** A command from the output of init, typed into the terminal most people have on the system. */
 function typed(cwd: string, command: string) {
+  const [shell, flags] =
+    process.platform === 'win32' ? ['powershell', ['-NoProfile', '-Command']] : ['sh', ['-c']];
+
   const {
     status: code,
     stdout,
     stderr,
-  } = spawnSync(command, {
-    cwd,
-    encoding: 'utf8',
-    shell: true,
-  });
+  } = spawnSync(shell, [...flags, command], { cwd, encoding: 'utf8' });
 
   return { status: code, output: `${stdout}${stderr}` };
 }
@@ -146,7 +145,9 @@ describe('before anything is written', () => {
   test('files hidden from git status are refused, and the printed commands show them again', () => {
     // Everything a shell could read as its own. Windows allows none of it in a file name.
     const odd =
-      process.platform === 'win32' ? 'a b & $HOME.txt' : 'a "b" `date` $HOME $(date) it\'s.txt';
+      process.platform === 'win32'
+        ? "a b & $HOME `n it's.txt"
+        : 'a "b" `date` $HOME $(date) it\'s.txt';
 
     const hidden = copy({ files: { [odd]: 'x' } });
 
