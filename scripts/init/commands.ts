@@ -13,6 +13,36 @@ const WINDOWS = process.platform === 'win32';
 const GRACE_MS = 3_000;
 const POLL_MS = 20;
 
+/** Longest list of files for one command. Windows takes about 32,000 characters in all. */
+const BATCH_CHARACTERS = 20_000;
+
+/** One word of a printed command, so that no character in it means anything to the shell. */
+export function quoted(word: string): string {
+  // Windows allows no double quote in a file name, and cmd knows no single quotes.
+  return WINDOWS ? `"${word}"` : `'${word.replaceAll("'", String.raw`'\''`)}'`;
+}
+
+/** The paths as arguments, split so that each list fits in one command. */
+export function inBatches(paths: readonly string[]): readonly (readonly string[])[] {
+  const batches: string[][] = [];
+  let room = 0;
+
+  for (const path of paths) {
+    // A name that starts with a dash would be read as a flag.
+    const argument = `./${path}`;
+
+    if (argument.length > room) {
+      batches.push([]);
+      room = BATCH_CHARACTERS;
+    }
+
+    batches.at(-1)?.push(argument);
+    room -= argument.length + 1;
+  }
+
+  return batches;
+}
+
 /** Sends a signal to every process of the command. Returns false when none is left. */
 function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
   try {
@@ -53,8 +83,8 @@ async function stopTree({ pid }: ChildProcess): Promise<void> {
 }
 
 export interface Commands {
-  /** Runs `bun <args>`. Throws when it fails, and when init was told to stop. */
-  bun(args: readonly string[]): Promise<void>;
+  /** Runs `bun <args>`, printed as `shown`. Throws when it fails, and when init was told to stop. */
+  bun(args: readonly string[], shown?: string): Promise<void>;
   /** Throws when init was told to stop. */
   checkStopped(): Promise<void>;
   /** Gives the signals back their usual meaning. */
@@ -83,9 +113,9 @@ export function takeSignals(cwd: string): Commands {
   return {
     checkStopped,
 
-    async bun(args) {
+    async bun(args, shown = args.join(' ')) {
       await checkStopped();
-      console.log(`\n$ bun ${args.join(' ')}`);
+      console.log(`\n$ bun ${shown}`);
 
       const stopped = new Promise<'stopped'>((resolve) => {
         stop = () => resolve('stopped');
@@ -108,7 +138,7 @@ export function takeSignals(cwd: string): Commands {
       stop = undefined;
       await checkStopped();
 
-      if (code !== 0) throw new Error(`bun ${args.join(' ')} failed`);
+      if (code !== 0) throw new Error(`bun ${shown} failed`);
     },
 
     release() {
