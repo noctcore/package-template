@@ -26,7 +26,8 @@ deletes it. `scripts/init/plan.test.ts` holds the real files to it.
   own value.
 - `tplpkg` can become a name with a hyphen, so it never appears inside a code identifier or an SQL
   name. It starts with a letter and uses `a-z`, `0-9` and single hyphens. The scope, the suffixes
-  and the logins may start with a digit, and a login may have capitals.
+  and the logins may start with a digit. A login may have capitals and, for a managed account, end in `_`
+  and a short code. So a name can be `null` or `123`: put it in quotes in YAML.
 - The description and the holder are free text on one line. Escape them for the file: in JSON as a
   JSON string; in YAML inside single quotes, with each `'` doubled; in Markdown, and in the HTML
   inside it, write each of ``& < > " \ ` * _ [ ] { } | ~ # $`` as a numeric reference such as
@@ -118,6 +119,19 @@ Any number of packages named `tplpkg-<suffix>`. Each is a copy of `template/pack
    with the version of the template and the answers.
 
 Steps 1 to 3 are worked out in memory first, so `--dry-run` and a refused answer write nothing. A run
-that fails later is undone with `git restore . && git clean -fd`.
+that fails later prints the commands that undo it: `git restore .` and `git clean -fd`, both at the
+root, then `bun install`.
+
+- **Before it writes:** init refuses a tree with changes, with files hidden by `git update-index`, or
+  with a person's ignored file in a folder it moves or deletes. A finished run is known by
+  `.noctcore/template.json`, not by the name in `package.json`, because `bun create` puts the name of
+  the new folder there. Init sets that name itself.
+- **Interrupted:** Ctrl+C, SIGTERM and SIGHUP stop the running command with everything it started.
+  Init then removes the build output in the folders it touched, which `git clean` would keep, and
+  prints the undo. On Windows this holds for Ctrl+C. Closing the window or ending the task there gives
+  a program no time to clean up.
+- **Killed at once** (SIGKILL, a power cut, a closed window on Windows): nothing cleans up or prints.
+  Undo as above and delete every folder in `packages/` except `tplpkg`, or the gate fails on a package
+  without a manifest.
 
 Packages stay `"private": true` until their first release, so nothing can publish them early.
