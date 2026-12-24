@@ -11,8 +11,11 @@ const replace = (path: string, text: string) => replaceInText(path, text, hostil
 describe('names', () => {
   test('each form becomes its own case, and the docs address goes first', () => {
     expect(
-      replace('a.ts', '@tplscope/tplpkg Tplpkg TPLPKG_X https://tplowner.github.io/tplpkg/a'),
-    ).toBe('@acme/rate-limit RateLimit RATE_LIMIT_X https://docs.acme.dev/limits/a');
+      replace(
+        'a.ts',
+        '@tplscope/tplpkg Tplpkg TPLPKG_X https://tplowner.github.io/tplpkg/changelog/',
+      ),
+    ).toBe('@acme/rate-limit RateLimit RATE_LIMIT_X https://docs.acme.dev/limits/changelog/');
 
     expect(replaceInPath('packages/tplpkg/src/tplpkg.ts', hostile)).toBe(
       'packages/rate-limit/src/rate-limit.ts',

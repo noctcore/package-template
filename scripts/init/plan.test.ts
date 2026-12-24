@@ -190,7 +190,10 @@ describe('docs', () => {
   });
 
   test('off refuses a link to the site outside a marked block', () => {
-    const linked = new Map([...template, ['a.md', 'x\nhttps://tplowner.github.io/tplpkg/a']]);
+    const linked = new Map([
+      ...template,
+      ['a.md', 'x\nhttps://tplowner.github.io/tplpkg/changelog/'],
+    ]);
 
     expect(() => plan({ docs: null }, linked)).toThrow('a.md:2');
     expect(() => plan({}, linked)).not.toThrow();
