@@ -18,7 +18,7 @@ updates:
         patterns: ['*']
         update-types: [minor, patch]
     labels: [dependencies]
-    assignees: [tplmaintainer]
+    assignees: ['tplmaintainer']
     commit-message:
       prefix: ci
       include: scope
@@ -79,7 +79,7 @@ updates:
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
     labels: [dependencies]
-    assignees: [tplmaintainer]
+    assignees: ['tplmaintainer']
     commit-message:
       prefix: chore
       include: scope

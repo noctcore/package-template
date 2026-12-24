@@ -18,6 +18,38 @@ const plan = (answers: Partial<Answers> = {}, from: ReadonlyTree = template) =>
 
 const json = (tree: ReadonlyTree, path: string) => parseObject(path, text(tree, path));
 
+const LOOK = {
+  '@fontsource-variable/manrope': '^5.0.0',
+  '@fontsource/dm-mono': '^5.0.0',
+};
+
+/** The template with a site: the real one, or a small one when there is none. */
+const withSite: ReadonlyTree = template.has('site/package.json')
+  ? template
+  : new Map([
+      ...template,
+      ['package.json', siteRoot()],
+      [
+        'site/package.json',
+        JSON.stringify({ name: 'site', dependencies: { astro: '1', ...LOOK } }),
+      ],
+      ['site/src/styles/tokens.noctcore.css', "@import '@fontsource/dm-mono/400.css';"],
+      [
+        'site/astro.config.ts',
+        "// tpl:if noctcore\n'./src/styles/tokens.noctcore.css',\n// tpl:end",
+      ],
+    ]);
+
+function siteRoot(): string {
+  const root = json(template, 'package.json');
+
+  return JSON.stringify({
+    ...root,
+    workspaces: [...(root['workspaces'] as string[]), 'site'],
+    scripts: { ...(root['scripts'] as object), 'docs:build': 'bun run --filter site docs:build' },
+  });
+}
+
 const SETS: readonly [string, Partial<Answers>][] = [
   ['no services', {}],
   ['redis', { services: ['redis'] }],
@@ -121,13 +153,17 @@ describe('docs', () => {
     expect(text(tree, TRAP)).toContain('// Learn: https://docs.acme.dev/limits/learn/traps/#t1\n');
   });
 
-  test('off points at the repository, and removes a site with its workflow', () => {
-    const parts = ['site/a.md', '.github/workflows/docs.yml'];
-    const withSite = new Map([...template, ...parts.map((path) => [path, 'x'] as const)]);
+  test('off points at the repository, and removes the site with all that serves it', () => {
     const tree = plan({ docs: null, extras: ['cli'] }, withSite);
+    const root = json(tree, 'package.json');
     const home = 'https://github.com/Acme-Inc/rate-limit';
 
-    expect(parts.filter((path) => tree.has(path))).toEqual([]);
+    expect(
+      [...tree.keys()].filter((path) => /^site\/|workflows\/docs|docs-workflow/u.test(path)),
+    ).toEqual([]);
+
+    expect(root['workspaces']).toEqual(['packages/*']);
+    expect(Object.keys(root['scripts'] as object).filter((n) => n.startsWith('docs:'))).toEqual([]);
     expect(json(tree, MANIFEST)['homepage']).toBe(`${home}#readme`);
     expect(json(tree, 'packages/rate-limit-cli/package.json')['homepage']).toBe(`${home}#readme`);
     expect(json(tree, '.noctcore/release-notes.json')['site']).toBe(`${home}/tree/main`);
@@ -135,6 +171,20 @@ describe('docs', () => {
     expect(text(tree, TRAP)).toContain(
       `// Learn: ${home}/blob/main/packages/rate-limit/tests/traps/TRAPS.md\n`,
     );
+  });
+
+  test('a neutral site has nothing of the noctcore look', () => {
+    const look = (tree: ReadonlyTree) =>
+      [...tree]
+        .filter(([path]) => path.startsWith('site/'))
+        .filter(([path, content]) =>
+          /tokens\.noctcore|manrope|dm.mono/iu.test(`${path}\n${String(content)}`),
+        )
+        .map(([path]) => path);
+
+    expect(look(plan({}, withSite))).toEqual([]);
+    expect(look(plan({ profile: 'noctcore' }, withSite))).toContain('site/package.json');
+    expect([...plan({}, withSite).keys()]).toContain('site/package.json');
   });
 
   test('off refuses a link to the site outside a marked block', () => {
@@ -193,6 +243,16 @@ describe('extra packages', () => {
   test('none leaves the lists alone', () => {
     expect(json(plan(), '.noctcore/release-notes.json')['label']).toBe('`@acme/rate-limit`');
   });
+});
+
+test('a name that YAML reads as something else stays a string', () => {
+  const tree = plan({ scope: '123', name: 'null', owner: 'true', maintainer: '123' });
+
+  const { updates } = Bun.YAML.parse(text(tree, '.github/dependabot.yml')) as {
+    updates: { assignees: unknown }[];
+  };
+
+  expect(updates.map(({ assignees }) => assignees)).toEqual([['123'], ['123']]);
 });
 
 test('a part of the contract that is gone is an error, not a silent skip', () => {

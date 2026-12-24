@@ -72,6 +72,14 @@ describe('flags and prompts', () => {
     expect(answers.docs).toBe('https://acme-inc.github.io/rate-limit');
     expect((await collectAnswers({ ...FLAGS, docs: 'none' }, undefined)).docs).toBeNull();
   });
+
+  test('a managed login has a short code after an underscore', async () => {
+    const answers = await collectAnswers({ ...FLAGS, maintainer: 'jane_acme' }, undefined);
+
+    expect(answers.maintainer).toBe('jane_acme');
+    expect(await refusal({ maintainer: 'jane_acme_x' })).toStartWith('--maintainer ');
+    expect(await refusal({ maintainer: '_acme' })).toStartWith('--maintainer ');
+  });
 });
 
 describe('refused answers', () => {
