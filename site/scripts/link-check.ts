@@ -188,13 +188,18 @@ export interface SiteCheckResult {
   readonly checked: number;
 }
 
+/** Every address a text mentions, in any form, without the punctuation after it. */
+function addressesIn(text: string): string[] {
+  return [...text.matchAll(/https?:\/\/[^\s<>()"'`|\\]+/gu)].map(([url]) =>
+    url.replace(/[.,:;]+$/u, ''),
+  );
+}
+
 /** Every address under `site` that a text mentions. */
 export function siteLinks(text: string, { origin, base }: DocsUrl): string[] {
   const site = `${origin}${base}`;
 
-  return [...text.matchAll(/https?:\/\/[^\s<>()"'`|\\]+/gu)]
-    .map(([url]) => url.replace(/[.,:;]+$/u, ''))
-    .filter((url) => url === site || url.startsWith(`${site}/`));
+  return addressesIn(text).filter((url) => url === site || url.startsWith(`${site}/`));
 }
 
 export interface RepositoryFile {
@@ -207,23 +212,73 @@ const MUST_BE_THE_SITE: readonly (readonly [file: RegExp, link: RegExp])[] = [
   [/\/package\.json$/u, /"homepage": "([^"]*)"/gu],
   [/\/tests\/traps\/TRAPS\.md$/u, /<(https?:\/\/[^>]*)>/gu],
   [/\/tests\/traps\/T\d+[^/]*\.test\.ts$/u, /^\/\/ Learn: (.*)$/gmu],
-  [/(?:^|\/)CHANGELOG\.md$/u, /\[(?:docs|docs site|changelog page)\]\(([^)]*)\)/gu],
 ];
+
+const NAMES_THE_SITE = /^(?:the )?(?:docs|docs site|changelog page)$/iu;
+
+/** The links of a Markdown file, as `[text](url)` or `<a href="url">text</a>`, with their text. */
+function markdownLinks(text: string): { url: string; label: string }[] {
+  const links = [...text.matchAll(/\[([^[\]]*)\]\(<?([^\s()<>]+)/gu)];
+  const anchors = [...text.matchAll(/<a\s[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gu)];
+
+  return [
+    ...links.map(([, label = '', url = '']) => ({ url, label: label.replace(/[*_`]/gu, '') })),
+    ...anchors.map(([, url = '', body = '']) => ({ url, label: body.replace(/<[^>]*>/gu, '') })),
+  ];
+}
+
+/** Whether an address ends like a page of the site. GitHub shows files, so it is left out. */
+function endsLikeAPage(url: string, pages: readonly string[]): boolean {
+  if (!URL.canParse(url)) return false;
+
+  const { hostname, pathname } = new URL(url);
+  const path = pathname.replace(/\/(?:index\.html)?$/u, '');
+
+  return hostname !== 'github.com' && pages.some((page) => path.endsWith(page));
+}
+
+/**
+ * The addresses in a Markdown file that are meant for the site: the text of the link says so, or
+ * the address, written in any form, ends like one of its pages.
+ */
+function meantForTheSite(text: string, pages: readonly string[]): string[] {
+  const named = markdownLinks(text).filter(
+    ({ url, label }) => /^https?:/u.test(url) && NAMES_THE_SITE.test(label.trim()),
+  );
+
+  const addresses = addressesIn(text);
+
+  return [...named.map(({ url }) => url), ...addresses.filter((url) => endsLikeAPage(url, pages))];
+}
 
 /**
  * Links that still point at an earlier address of the site. `siteLinks` finds only links under
  * the present one, so after a move the old ones would pass as links to somebody else's site.
+ * `pagePaths` are the paths of the site's pages, with the base.
  */
-export function addressProblems(files: readonly RepositoryFile[], docs: DocsUrl): string[] {
+export function addressProblems(
+  files: readonly RepositoryFile[],
+  docs: DocsUrl,
+  pagePaths: readonly string[],
+): string[] {
   const site = `${docs.origin}${docs.base}/`;
 
-  return files.flatMap(({ path, text }) =>
-    MUST_BE_THE_SITE.filter(([file]) => file.test(path)).flatMap(([, link]) =>
-      [...text.matchAll(link)]
-        .filter(([, url = '']) => !url.startsWith(site))
-        .map(([, url = '']) => `${path}: "${url}" is not under ${site}`),
-    ),
-  );
+  // `/learn/traps`: without the base, which a move can change, and without the home page.
+  const pages = pagePaths
+    .map((path) => path.slice(docs.base.length).replace(/\/$/u, ''))
+    .filter((path) => path !== '' && !path.endsWith('.html'));
+
+  return files.flatMap(({ path, text }) => {
+    const fixed = MUST_BE_THE_SITE.filter(([file]) => file.test(path)).flatMap(([, link]) =>
+      [...text.matchAll(link)].map(([, url = '']) => url),
+    );
+
+    const urls = new Set([...fixed, ...(path.endsWith('.md') ? meantForTheSite(text, pages) : [])]);
+
+    return [...urls]
+      .filter((url) => url !== site.slice(0, -1) && !url.startsWith(site))
+      .map((url) => `${path}: "${url}" is not under ${site}`);
+  });
 }
 
 /**
