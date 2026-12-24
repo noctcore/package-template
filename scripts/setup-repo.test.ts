@@ -851,21 +851,36 @@ describe('setup-repo, what a PUT must not lose', () => {
     expect(kept.writes[0]?.body).toMatchObject({ can_admins_bypass: false });
     expect(kept.text).not.toContain('administrators may bypass');
 
-    const missing = run(
-      { ...unfinished(), [RELEASE]: environment({ can_admins_bypass: undefined }) },
-      ['--apply'],
-      NAME,
-    );
+    for (const unknown of [undefined, null]) {
+      const missing = run(
+        { ...unfinished(), [RELEASE]: environment({ can_admins_bypass: unknown }) },
+        ['--apply'],
+        NAME,
+      );
 
-    expect(missing.text).toContain('can_admins_bypass is not in');
-    expect(paths(missing.writes)).toEqual([PUTS[1] ?? '']);
-    expect(missing.code).toBe(2);
+      expect(missing.text).toContain('no value for can_admins_bypass');
+      expect(paths(missing.writes)).toEqual([PUTS[1] ?? '']);
+      expect(missing.code).toBe(2);
+    }
   });
 
   for (const [what, more] of [
     ['mystery', { mystery: true }],
     ['a_new_rule', { protection_rules: [{ type: 'a_new_rule' }] }],
     ['new_in_the_rule', { protection_rules: [{ type: 'wait_timer', new_in_the_rule: 1 }] }],
+    [
+      'new_in_the_reviewer',
+      {
+        protection_rules: [
+          {
+            type: 'required_reviewers',
+            reviewers: [
+              { type: 'User', reviewer: { id: 9, login: 'octo' }, new_in_the_reviewer: 1 },
+            ],
+          },
+        ],
+      },
+    ],
     [
       'new_in_the_policy',
       {

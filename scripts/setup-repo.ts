@@ -3,6 +3,8 @@
  * prints the difference. It reads only, unless `--apply` is given and the
  * repository name is typed back. `--apply` never deletes and never loosens a
  * setting; what would do either is printed for a person, as are the npm commands.
+ * Do not change these settings on GitHub while `--apply` runs: a change made in
+ * the moment before a write can be lost.
  *
  *   bun scripts/setup-repo.ts [--repo owner/name] [--package @scope/name]... [--apply]
  *
@@ -118,7 +120,8 @@ function check(io: Io, repository: string, settings: Settings): Result | undefin
 
 /**
  * A PUT replaces a whole object with what was read for the plan, so protection added since
- * would be lost. GitHub has no conditional write: reading again is as close as it gets.
+ * would be lost. GitHub has no conditional write, so this reads again just before. A change
+ * made between that read and the write is still lost.
  */
 function changed(before: unknown, after: unknown): boolean {
   return JSON.stringify(before) !== JSON.stringify(after);

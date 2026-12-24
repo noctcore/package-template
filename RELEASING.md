@@ -49,6 +49,8 @@ in (`gh auth login`).
    This creates the labels, a rule set for `main`, and the `release` environment with
    `tplmaintainer` as reviewer and `main` as the only branch. It turns on Dependabot alerts, secret
    scanning and private vulnerability reports. `--apply` never deletes and never loosens a setting.
+   Do not change these settings on GitHub while `--apply` runs: a change made in the moment before a
+   write can be lost.
 4. **You:** do by hand what it prints and does not write. The release needs one of them: tick "Allow
    GitHub Actions to create and approve pull requests" (Settings, Actions, General). In a new
    repository it also lists "Automatically delete head branches" (Settings, General, Pull Requests),

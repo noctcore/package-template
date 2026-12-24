@@ -35,6 +35,7 @@ const KNOWN = {
     'url',
   ],
   policy: ['protected_branches', 'custom_branch_policies'],
+  reviewer: ['type', 'reviewer'],
   rules: {
     branch_policy: ['id', 'node_id', 'type'],
     required_reviewers: ['id', 'node_id', 'type', 'prevent_self_review', 'reviewers'],
@@ -53,17 +54,25 @@ function unrepeated(current: LiveEnvironment): string[] {
     ...(current.protection_rules ?? []).flatMap((rule) => {
       const known = KNOWN.rules[rule.type];
 
-      return known ? beyond(rule, known) : [rule.type];
+      if (!known) return [rule.type];
+
+      return [
+        ...beyond(rule, known),
+        ...(rule.reviewers ?? []).flatMap((entry) => beyond(entry, KNOWN.reviewer)),
+      ];
     }),
   ];
 }
 
 /** Whether what is there can be written back whole. Says why not. */
 function writable(current: LiveEnvironment, at: string, writes: boolean, out: Out): boolean {
-  const bypass = current.can_admins_bypass;
+  const bypass = current.can_admins_bypass ?? undefined;
 
   if (bypass === undefined)
-    out.add('unknown', `${at}: can_admins_bypass is not in GitHub's answer, so it is not written`);
+    out.add(
+      'unknown',
+      `${at}: GitHub's answer has no value for can_admins_bypass, so it is not written`,
+    );
   else if (bypass)
     out.add(
       'note',
@@ -71,7 +80,7 @@ function writable(current: LiveEnvironment, at: string, writes: boolean, out: Ou
     );
 
   // Only a write is at risk, so a new field does not fail a run that writes nothing.
-  const lost = writes ? unrepeated(current) : [];
+  const lost = writes ? [...new Set(unrepeated(current))] : [];
 
   if (lost.length > 0)
     out.add(
