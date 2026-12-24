@@ -1,8 +1,8 @@
 /**
  * Compares the repository on GitHub with the files in `.github/settings/` and
  * prints the difference. It reads only, unless `--apply` is given and the
- * repository name is typed back. It never deletes and never loosens, and it
- * never runs npm: it prints those commands for a person.
+ * repository name is typed back. `--apply` never deletes and never loosens a
+ * setting; what would do either is printed for a person, as are the npm commands.
  *
  *   bun scripts/setup-repo.ts [--repo owner/name] [--package @scope/name]... [--apply]
  *
@@ -66,12 +66,16 @@ export function npmSteps(repository: string, packages: readonly Package[]): stri
     '2. Create each name on npm, from an empty folder of its own outside the repository (2FA):',
     ...placeholder,
     '',
-    '3. Turn releases on and start the release workflow:',
+    '3. Turn releases on and start the release workflow, which opens the Version Packages',
+    '   pull request:',
     '',
     `   gh variable set RELEASES_ENABLED --body true --repo ${repository}`,
     `   gh workflow run release.yml --ref main --repo ${repository}`,
     '',
-    '4. While `publish` waits for approval, delete any connection that names no environment, on',
+    '4. Close and reopen the Version Packages pull request so its checks run, then merge it.',
+    '   The merge starts the `publish` job.',
+    '',
+    '5. While `publish` waits for approval, delete any connection that names no environment, on',
     '   every package, then bind each one and approve the run (npm 11.15.0 or later, 2FA):',
     ...bind,
   ];
@@ -138,6 +142,8 @@ function apply(io: Io, repository: string, settings: Settings, result: Result): 
     }
 
     io.log(`wrote   ${write.says}`);
+
+    if (write.then) io.log(`now     ${write.then}`);
   }
 
   io.log('\nReading again:');
@@ -163,14 +169,26 @@ export function main(argv: readonly string[], io: Io): number {
 
   const repository = values.repo ?? ownRepository(io.gh);
 
-  if (!/^[\w.-]+\/[\w.-]+$/u.test(repository)) {
+  const parts = repository.split('/');
+  const named = /^[\w.-]+\/[\w.-]+$/u.test(repository);
+
+  // `.` and `..` would walk to another address of the API.
+  if (!named || parts.some((part) => part === '.' || part === '..')) {
     io.log('unknown  no repository: give one with --repo owner/name, or check `gh auth status`');
 
     return 2;
   }
 
   const packages = values.package?.map(namedPackage) ?? readPackages(io.root);
-  const settings = readSettings(io.root, packages);
+  let settings: Settings;
+
+  try {
+    settings = readSettings(io.root, packages);
+  } catch (error) {
+    io.log(`unknown  the settings files cannot be used: ${String(error)}`);
+
+    return 2;
+  }
 
   io.log(`Settings of ${repository}\n`);
 

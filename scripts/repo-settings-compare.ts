@@ -1,7 +1,7 @@
 /**
  * The difference between the settings files and GitHub, and the writes that would
- * close it. A write never deletes and never loosens: what would do either is
- * printed with the reason and left to a person.
+ * close it. `--apply` never deletes and never loosens a setting; what would do
+ * either is printed for a person.
  */
 import {
   collector,
@@ -17,8 +17,37 @@ import { compareEnvironments } from './repo-settings-environment';
 import type { Live } from './repo-settings-live';
 import { compareRuleset } from './repo-settings-ruleset';
 
-/** The value a setting may move to on its own: moving away from it is a loosening. */
-const STRICT: Record<string, boolean> = { allow_merge_commit: false, has_wiki: false };
+/** What --apply never turns on: a way to merge, or a wiki anyone signed in may edit. */
+const NEVER_ON = new Set([
+  'allow_merge_commit',
+  'allow_squash_merge',
+  'allow_rebase_merge',
+  'has_wiki',
+]);
+
+const METHODS = ['allow_merge_commit', 'allow_squash_merge', 'allow_rebase_merge'];
+
+/** Why a merge method stays off, and the two ways for a person to turn it on. */
+function byHand(key: string, repository: string): string {
+  if (!METHODS.includes(key)) return '';
+
+  return (
+    '. Turn it on under Settings, General, Pull Requests, or run ' +
+    `\`gh api -X PATCH repos/${repository} -F ${key}=true\``
+  );
+}
+
+/** GitHub refuses a repository without a merge method, so the last one stays on. */
+function keepOneMethod(patch: Record<string, unknown>, live: Live, out: Out): void {
+  const left = METHODS.filter((key) => (patch[key] ?? live.repository[key]) !== false);
+
+  if (left.length > 0) return;
+
+  for (const key of METHODS.filter((one) => patch[one] === false)) {
+    delete patch[key];
+    out.add('different', `${key} stays on until another merge method is on`);
+  }
+}
 
 function compareRepository(settings: Settings, live: Live): Result {
   const out = collector('repository');
@@ -32,13 +61,18 @@ function compareRepository(settings: Settings, live: Live): Result {
       out.add('skipped', `${key}: still the template's placeholder`);
     else if (current === undefined) out.add('unknown', `${key}: not in GitHub's answer`);
     else if ((current ?? '') === value) continue;
-    else if (STRICT[key] !== undefined && current === STRICT[key])
-      out.add('different', `${key} is ${show(current)}, not turned on by --apply`);
+    else if (NEVER_ON.has(key) && value === true)
+      out.add(
+        'different',
+        `${key} is ${show(current)}, not turned on by --apply${byHand(key, live.name)}`,
+      );
     else {
       out.add('different', `${key} is ${show(current)}, the file says ${show(value)}`);
       patch[key] = value;
     }
   }
+
+  keepOneMethod(patch, live, out);
 
   if (Object.keys(patch).length > 0)
     out.writes.push({
@@ -57,8 +91,10 @@ function compareTopics(topics: readonly string[], live: Live, out: Out): void {
   if (topics.length === 0) return;
 
   const current = (live.repository['topics'] ?? []) as string[];
-  const missing = topics.filter((topic) => !current.includes(topic));
-  const extra = current.filter((topic) => !topics.includes(topic));
+  // GitHub stores topics in lower case.
+  const wanted = topics.map((topic) => topic.toLowerCase());
+  const missing = wanted.filter((topic) => !current.includes(topic));
+  const extra = current.filter((topic) => !wanted.includes(topic));
 
   if (extra.length > 0) out.add('note', `topics ${extra.join(', ')}: ${KEPT}`);
   if (missing.length === 0) return;
@@ -174,9 +210,10 @@ function compareActions(settings: Settings, live: Live): Result {
   }
 
   const current = live.workflow.value;
-  const body = { ...current };
   const token = settings.actions.default_workflow_permissions;
   const approve = settings.actions.can_approve_pull_request_reviews;
+  const has = current.can_approve_pull_request_reviews;
+  const body = { ...current };
 
   if (current.default_workflow_permissions !== token) {
     const loosens = current.default_workflow_permissions === 'read';
@@ -190,14 +227,12 @@ function compareActions(settings: Settings, live: Live): Result {
     if (!loosens) body.default_workflow_permissions = token;
   }
 
-  if (current.can_approve_pull_request_reviews !== approve) {
-    out.add(
-      'different',
-      `Actions may create pull requests: ${current.can_approve_pull_request_reviews}, ` +
-        `the file says ${approve}`,
-    );
-
-    body.can_approve_pull_request_reviews = approve;
+  if (has !== approve) {
+    if (approve) out.add('different', approveByHand(live.name, body.default_workflow_permissions));
+    else {
+      out.add('different', 'Actions may create and approve pull requests, the file says no');
+      body.can_approve_pull_request_reviews = false;
+    }
   }
 
   if (show(body) !== show(current))
@@ -205,10 +240,21 @@ function compareActions(settings: Settings, live: Live): Result {
       method: 'PUT',
       path: '/actions/permissions/workflow',
       body,
-      says: `set the workflow token to ${show(body)}`,
+      says: `set the workflow permissions to ${show(body)}`,
     });
 
   return out;
+}
+
+/** GitHub ties creating pull requests to approving them, so a person turns it on. */
+function approveByHand(repository: string, token: string): string {
+  return (
+    'Actions may not create pull requests, which the release workflow needs: --apply never ' +
+    'turns it on. Tick "Allow GitHub Actions to create and approve pull requests" under ' +
+    'Settings, Actions, General, Workflow permissions, or run ' +
+    `\`gh api -X PUT repos/${repository}/actions/permissions/workflow ` +
+    `-f default_workflow_permissions=${token} -F can_approve_pull_request_reviews=true\``
+  );
 }
 
 /** Never written: setting one turns publishing or deploying on. */
@@ -221,10 +267,11 @@ function compareVariables(settings: Settings, live: Live): Result {
     return out;
   }
 
-  const current = new Map(live.variables.value.map((one) => [one.name, one.value]));
+  // GitHub ignores the case of variable names and stores them in upper case.
+  const current = new Map(live.variables.value.map((one) => [one.name.toUpperCase(), one.value]));
 
   for (const [name, value] of Object.entries(settings.variables)) {
-    const found = current.get(name);
+    const found = current.get(name.toUpperCase());
 
     if (found !== value)
       out.add(
@@ -259,6 +306,25 @@ function compareLabels(settings: Settings, live: Live): Result {
       body: label,
       says: `create the label \`${label.name}\``,
     });
+  }
+
+  for (const label of settings.labels) {
+    const found = live.labels.value.find(
+      (one) => one.name.toLowerCase() === label.name.toLowerCase(),
+    );
+
+    if (!found) continue;
+
+    const colour = (found.color ?? label.color).toLowerCase() !== label.color.toLowerCase();
+    const text = (found.description ?? '') !== label.description;
+
+    if (colour || text)
+      out.add(
+        'note',
+        `\`${found.name}\` has another ${[colour && 'colour', text && 'description']
+          .filter(Boolean)
+          .join(' and ')}, left as it is`,
+      );
   }
 
   const extra = live.labels.value.filter((label) => !wanted.has(label.name.toLowerCase()));

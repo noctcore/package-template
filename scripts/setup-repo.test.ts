@@ -91,6 +91,28 @@ const ok = (body?: unknown): Answers[string] => ({ status: body === undefined ? 
 const root = fixture();
 const wanted = readSettings(root, readPackages(root));
 
+const PULLS = `GET ${BASE}/pulls?state=all&sort=updated&direction=desc&per_page=10`;
+
+/** One pull request whose head has these checks, from GitHub Actions. */
+function heads(names: readonly string[], app = 15368): Answers {
+  return {
+    [PULLS]: ok([{ head: { sha: 'abc' } }]),
+    [`GET ${BASE}/commits/abc/check-runs`]: ok({
+      check_runs: names.map((name) => ({ name, app: { id: app } })),
+    }),
+    [`GET ${BASE}/commits/abc/status`]: ok({ statuses: [] }),
+  };
+}
+
+const CHECKS = ['ci ok', 'changeset status', 'codeql · javascript-typescript', 'dependency review'];
+
+/** The live ruleset: the file's, with the empty list GitHub gives an admin. */
+const liveRuleset = (): Ruleset & { id: number } => ({
+  ...structuredClone(wanted.ruleset),
+  id: 1,
+  bypass_actors: [],
+});
+
 /** GitHub exactly as the files describe it. */
 function matching(): Answers {
   const reviewers = [{ type: 'User', reviewer: { id: 7, login: 'Octo' } }];
@@ -114,7 +136,8 @@ function matching(): Answers {
     }),
     [`GET ${BASE}/labels`]: ok(wanted.labels),
     [`GET ${BASE}/rulesets?includes_parents=false`]: ok([{ id: 1, name: 'main' }]),
-    [`GET ${BASE}/rulesets/1`]: ok({ id: 1, ...wanted.ruleset }),
+    [`GET ${BASE}/rulesets/1`]: ok(liveRuleset()),
+    ...heads(CHECKS),
     [`GET ${BASE}/environments`]: ok({ environments: [{ name: 'release' }] }),
     [`GET ${BASE}/environments/release`]: ok({
       protection_rules: [{ type: 'required_reviewers', reviewers }],
@@ -332,11 +355,10 @@ describe('setup-repo --apply', () => {
   });
 
   test('never removes or loosens what GitHub has beyond the files', () => {
-    const ruleset = structuredClone(wanted.ruleset) as Ruleset & { id: number };
+    const ruleset = liveRuleset();
     const pull = ruleset.rules.find((rule) => rule.type === 'pull_request');
     const checks = ruleset.rules.find((rule) => rule.type === 'required_status_checks');
 
-    ruleset.id = 1;
     ruleset.bypass_actors = [{ actor_id: 5 }];
     ruleset.rules = [...ruleset.rules, { type: 'required_signatures' }];
 
@@ -375,7 +397,7 @@ describe('setup-repo --apply', () => {
       'rule `required_signatures`',
       'required check `extra`',
       'not lowered by --apply',
-      'require_code_owner_review is true, the file says false, not turned off',
+      'require_code_owner_review is true, the file says false, not loosened',
       '`release` is not reviewed by octo: not added',
       'reviewer someone',
       'also accepts release/*',
@@ -391,8 +413,7 @@ describe('setup-repo --apply', () => {
       {
         ...matching(),
         [`GET ${BASE}/rulesets/1`]: ok({
-          id: 1,
-          ...wanted.ruleset,
+          ...liveRuleset(),
           enforcement: 'disabled',
           rules: [
             { type: 'required_signatures' },
@@ -459,11 +480,11 @@ describe('setup-repo --apply', () => {
     const result = run(matching(), ['--apply'], NAME, at);
 
     expect(result.writes).toEqual([]);
-    expect(result.text).toContain('does not accept next: not added');
+    expect(result.text).toContain('does not accept next: not added by --apply');
     expect(result.code).toBe(1);
   });
 
-  test('does not widen a read token, or turn on the wiki or merge commits', () => {
+  test('does not widen a read token, or turn on the wiki or a merge method', () => {
     const at = fixture();
     const path = join(at, '.github', 'settings', 'repo.json');
 
@@ -473,19 +494,329 @@ describe('setup-repo --apply', () => {
       security: Record<string, unknown>;
     };
 
+    const live = matching()[`GET ${BASE}`]?.body as object;
+
     Object.assign(file.repository, { has_wiki: true, allow_merge_commit: true });
     file.actions['default_workflow_permissions'] = 'write';
     file.security['secret_scanning'] = false;
     writeFileSync(path, JSON.stringify(file));
 
-    const result = run(matching(), ['--apply'], NAME, at);
+    const result = run(
+      {
+        ...matching(),
+        [`GET ${BASE}`]: ok({ ...live, allow_squash_merge: false }),
+      },
+      ['--apply'],
+      NAME,
+      at,
+    );
 
     expect(result.writes).toEqual([]);
     expect(result.text).toContain('not widened by --apply');
+    expect(result.text).toContain(`gh api -X PATCH repos/${NAME} -F allow_squash_merge=true`);
+    expect(result.text).toContain(`gh api -X PATCH repos/${NAME} -F allow_merge_commit=true`);
     expect(result.text).toContain('has_wiki is false, not turned on');
     expect(result.text).toContain('secret_scanning is on, not turned off');
     expect(result.code).toBe(1);
   });
+});
+
+describe('setup-repo, what the review found', () => {
+  const env = `${BASE}/environments/Release`;
+
+  const reviewed = (login: string, policy: object | null): Answers[string] =>
+    ok({
+      protection_rules: [
+        { type: 'required_reviewers', reviewers: [{ type: 'User', reviewer: { id: 9, login } }] },
+      ],
+      deployment_branch_policy: policy,
+    });
+
+  test('finds an environment whose name differs in case, and keeps its reviewers', () => {
+    const answers: Answers = {
+      ...matching(),
+      [`GET ${BASE}/environments`]: ok({ environments: [{ name: 'Release' }] }),
+      [`GET ${env}`]: reviewed('someone', null),
+    };
+
+    const result = run(answers, ['--apply'], NAME);
+
+    expect(result.text).not.toContain('`release` is missing');
+    expect(result.text).not.toContain('left alone');
+    expect(paths(result.writes)).toEqual([`PUT ${env}`, `POST ${env}/deployment-branch-policies`]);
+    expect(result.writes[0]?.body).toMatchObject({ reviewers: [{ type: 'User', id: 9 }] });
+    expect(result.text).toContain('Allow administrators to bypass');
+  });
+
+  test('ignores case in the names of rulesets, checks, variables, topics and labels', () => {
+    const at = fixture();
+    const repo = join(at, '.github', 'settings', 'repo.json');
+
+    const file = JSON.parse(readFileSync(repo, 'utf8')) as { repository: { topics: string[] } };
+
+    file.repository.topics = ['Limits'];
+    writeFileSync(repo, JSON.stringify(file));
+
+    const ruleset = liveRuleset();
+
+    ruleset.name = 'Main';
+    ruleset.rules = JSON.parse(JSON.stringify(ruleset.rules).replace('ci ok', 'CI OK')) as never;
+
+    const result = run(
+      {
+        ...matching(),
+        [`GET ${BASE}`]: ok({
+          ...(matching()[`GET ${BASE}`]?.body as object),
+          topics: ['limits'],
+        }),
+        [`GET ${BASE}/rulesets?includes_parents=false`]: ok([{ id: 1, name: 'Main' }]),
+        [`GET ${BASE}/rulesets/1`]: ok(ruleset),
+        [`GET ${BASE}/actions/variables`]: ok({
+          variables: Object.entries(wanted.variables).map(([name, value]) => ({
+            name: name.toLowerCase(),
+            value,
+          })),
+        }),
+        [`GET ${BASE}/labels`]: ok(
+          wanted.labels.map((label) => ({ ...label, name: label.name.toUpperCase() })),
+        ),
+      },
+      ['--apply'],
+      NAME,
+      at,
+    );
+
+    expect(result.writes).toEqual([]);
+    expect(result.text).not.toMatch(/^(differs|unknown|note)/mu);
+    expect(result.code).toBe(0);
+  });
+
+  test('prints how to let Actions create pull requests, and never turns it on', () => {
+    const result = run(
+      {
+        ...matching(),
+        [`GET ${BASE}/actions/permissions/workflow`]: ok({
+          default_workflow_permissions: 'write',
+          can_approve_pull_request_reviews: false,
+        }),
+      },
+      ['--apply'],
+      NAME,
+    );
+
+    expect(result.writes.map((w) => w.body)).toEqual([
+      { default_workflow_permissions: 'read', can_approve_pull_request_reviews: false },
+    ]);
+
+    expect(result.text).toContain('-F can_approve_pull_request_reviews=true');
+    expect(result.text).toContain('Settings, Actions, General, Workflow permissions');
+  });
+
+  test('requires only a check a pull request head has had from that app', () => {
+    for (const [what, answers] of [
+      ['none', heads([])],
+      ['another app', heads(CHECKS, 1)],
+    ] as const) {
+      const result = run({ ...empty(), ...answers }, ['--apply'], NAME);
+      const posted = result.writes.find((w) => w.path === `${BASE}/rulesets`)?.body;
+
+      expect([what, JSON.stringify(posted)]).not.toContain('required_status_checks');
+      expect(result.text).toContain('required check `ci ok` is not added');
+      expect(result.text).toContain('wait for it to go green');
+    }
+
+    const some = run({ ...empty(), ...heads(['CI ok']) }, ['--apply'], NAME);
+    const posted = JSON.stringify(some.writes.find((w) => w.path === `${BASE}/rulesets`)?.body);
+
+    expect(posted).toContain('"ci ok"');
+    expect(posted).not.toContain('dependency review');
+  });
+
+  test('neither adds nor pins an unseen check on a ruleset that is there', () => {
+    const ruleset = liveRuleset();
+
+    ruleset.rules = [
+      {
+        type: 'required_status_checks',
+        parameters: { required_status_checks: [{ context: 'ci ok' }] },
+      },
+    ];
+
+    const result = run(
+      { ...matching(), ...heads([]), [`GET ${BASE}/rulesets/1`]: ok(ruleset) },
+      ['--apply'],
+      NAME,
+    );
+
+    const put = JSON.stringify(result.writes.find((w) => w.path === `${BASE}/rulesets/1`)?.body);
+
+    expect(put).toContain('[{"context":"ci ok"}]');
+    expect(put).not.toContain('integration_id');
+  });
+
+  for (const path of ['pulls', 'commits/abc/check-runs'])
+    test(`requires nothing when ${path} cannot be read, and exits 2`, () => {
+      const refused = path === 'pulls' ? PULLS : `GET ${BASE}/${path}`;
+      const result = run({ ...empty(), [refused]: { status: 403 } }, ['--apply'], NAME);
+      const posted = result.writes.find((w) => w.path === `${BASE}/rulesets`)?.body;
+
+      expect(JSON.stringify(posted)).not.toContain('required_status_checks');
+      expect(result.text).toContain('the pull request heads could not be read (HTTP 403)');
+    });
+
+  test('notes a label of another colour or description, and writes nothing for it', () => {
+    const labels = wanted.labels.map((label) =>
+      label.name === 'bug' ? { ...label, color: '000000', description: 'Other' } : label,
+    );
+
+    const result = run({ ...matching(), [`GET ${BASE}/labels`]: ok(labels) }, ['--apply'], NAME);
+
+    expect(result.text).toContain('`bug` has another colour and description, left as it is');
+    expect(result.writes).toEqual([]);
+    expect(result.code).toBe(0);
+  });
+
+  test('calls a ruleset without its bypass list unknown, and does not write it', () => {
+    const ruleset: Ruleset = { ...liveRuleset(), enforcement: 'disabled' };
+
+    delete ruleset.bypass_actors;
+
+    const result = run(
+      { ...matching(), [`GET ${BASE}/rulesets/1`]: ok(ruleset) },
+      ['--apply'],
+      NAME,
+    );
+
+    expect(result.text).toContain('bypass actors could not be read');
+    expect(result.writes).toEqual([]);
+    expect(result.code).toBe(2);
+  });
+
+  test('turns do_not_enforce_on_create off again', () => {
+    const ruleset = liveRuleset();
+    const checks = ruleset.rules.find((rule) => rule.type === 'required_status_checks');
+
+    Object.assign(checks?.parameters ?? {}, { do_not_enforce_on_create: true });
+
+    const result = run(
+      { ...matching(), [`GET ${BASE}/rulesets/1`]: ok(ruleset) },
+      ['--apply'],
+      NAME,
+    );
+
+    expect(result.text).toContain('do_not_enforce_on_create is true, the file says false');
+    expect(JSON.stringify(result.writes[0]?.body)).toContain('"do_not_enforce_on_create":false');
+    expect(result.code).toBe(1);
+  });
+
+  for (const [file, from, to] of [
+    ['repo.json', '"has_wiki"', '"has_wikis"'],
+    ['repo.json', '"RELEASES_ENABLED"', '"RELEASE_ENABLED"'],
+    ['repo.json', '"default_workflow_permissions"', '"default_workflow_permission"'],
+    ['ruleset.json', '"enforcement"', '"enforcment"'],
+    ['ruleset.json', '"require_code_owner_review"', '"require_codeowner_review"'],
+    ['ruleset.json', '"non_fast_forward"', '"non_fast_forwards"'],
+    ['ruleset.json', '"integration_id"', '"integration"'],
+    ['labels.json', '"color"', '"colour"'],
+    ['environments.json', '"reviewers"', '"reviewer"'],
+  ] as const)
+    test(`refuses ${to} in ${file}`, () => {
+      const at = fixture();
+      const path = join(at, '.github', 'settings', file);
+      const text = readFileSync(path, 'utf8');
+
+      expect(text).toContain(from);
+      writeFileSync(path, text.replace(from, to));
+
+      const result = run(matching(), [], null, at);
+
+      expect(result.text).toContain(`the settings files cannot be used`);
+      expect(result.text).toContain(to.replaceAll('"', ''));
+      expect(result.calls).toEqual([]);
+      expect(result.code).toBe(2);
+    });
+
+  test('calls a reviewer it cannot look up unknown, also beside one it can', () => {
+    const at = fixture();
+    const path = join(at, '.github', 'settings', 'environments.json');
+
+    writeFileSync(path, readFileSync(path, 'utf8').replace('["octo"]', '["octo","nobody"]'));
+
+    for (const answers of [empty(), matching()]) {
+      const result = run(answers, [], null, at);
+
+      expect(result.text).toContain('the reviewer nobody could not be looked up');
+      expect(result.code).toBe(2);
+    }
+  });
+
+  test('leaves a "protected branches" limit for a person', () => {
+    const result = run(
+      {
+        ...matching(),
+        [`GET ${BASE}/environments/release`]: reviewed('octo', {
+          protected_branches: true,
+          custom_branch_policies: false,
+        }),
+      },
+      ['--apply'],
+      NAME,
+    );
+
+    expect(result.text).toContain('accepts every protected branch');
+    expect(result.writes).toEqual([]);
+  });
+
+  test('does not add a branch to a limit that has none', () => {
+    const result = run(
+      {
+        ...matching(),
+        [`GET ${BASE}/environments/release/deployment-branch-policies`]: ok({
+          branch_policies: [],
+        }),
+      },
+      ['--apply'],
+      NAME,
+    );
+
+    expect(result.text).toContain('Add it by hand');
+    expect(result.writes).toEqual([]);
+  });
+
+  test('keeps the last merge method on', () => {
+    const result = run(
+      {
+        ...matching(),
+        [`GET ${BASE}`]: ok({
+          ...(matching()[`GET ${BASE}`]?.body as object),
+          allow_merge_commit: true,
+          allow_squash_merge: false,
+          allow_rebase_merge: false,
+        }),
+      },
+      ['--apply'],
+      NAME,
+    );
+
+    expect(result.writes).toEqual([]);
+    expect(result.text).toContain('allow_merge_commit stays on');
+  });
+
+  test('writes nothing without --apply, whatever is typed', () => {
+    const result = run(empty(), [], NAME);
+
+    expect(result.writes).toEqual([]);
+    expect(result.code).not.toBe(0);
+  });
+
+  for (const repo of ['../..', './x', 'x/..', 'x/.'])
+    test(`refuses --repo ${repo} before asking GitHub anything`, () => {
+      const { gh, calls } = stub(matching());
+      const code = main(['--repo', repo], { gh, log: () => {}, ask: () => null, root });
+
+      expect(code).toBe(2);
+      expect(calls).toEqual([]);
+    });
 });
 
 interface Workflow {
@@ -585,6 +916,10 @@ describe('npm steps', () => {
 
     const documented = releasing.split('\n').map((line) => line.trim());
 
+    const steps = npmSteps(repository, first ? [first] : []).join('\n');
+
+    // The publish job only starts once the Version Packages pull request is in.
+    expect(steps).toMatch(/release\.yml[\s\S]*then merge it[\s\S]*npm trust github/u);
     expect(commands).toHaveLength(6);
     expect(commands.filter((command) => !documented.includes(command))).toEqual([]);
 

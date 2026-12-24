@@ -8,32 +8,80 @@ import {
   type RulesetRule,
   type Settings,
 } from './repo-settings';
-import type { Live, LiveRuleset } from './repo-settings-live';
+import type { Heads, Live, LiveRuleset } from './repo-settings-live';
 
 interface Check {
   context: string;
   integration_id?: number;
 }
 
-function mergeChecks(wanted: RulesetRule, current: RulesetRule, out: Out): RulesetRule {
+// GitHub ignores the case of a check's name.
+const sameContext = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/** Says why this check may not be required, when no pull request has had it from that app. */
+function neverRuns(check: Check, heads: Heads, out: Out): boolean {
+  const app = check.integration_id;
+
+  const produced = heads.checks.some(
+    (one) => sameContext(one.context, check.context) && (app === undefined || one.app === app),
+  );
+
+  if (produced) return false;
+
+  const what = `required check \`${check.context}\` is not added`;
+
+  if (heads.failed === undefined)
+    out.add(
+      'different',
+      `${what}: no recent pull request head has it${app === undefined ? '' : ` from app ${app}`}, ` +
+        'so every pull request would block. Open a first pull request, wait for it to go green, ' +
+        'then run this again',
+    );
+  else out.add('unknown', `${what}: the pull request heads could not be read (${heads.failed})`);
+
+  return true;
+}
+
+/** A rule that is new on GitHub, without the checks it may not require yet. */
+function newRule(rule: RulesetRule, heads: Heads, out: Out): RulesetRule | undefined {
+  if (rule.type !== 'required_status_checks') return rule;
+
+  const checks = (rule.parameters?.['required_status_checks'] ?? []) as Check[];
+  const usable = checks.filter((check) => !neverRuns(check, heads, out));
+
+  // GitHub refuses the rule without a check.
+  return usable.length === 0
+    ? undefined
+    : { ...rule, parameters: { ...rule.parameters, required_status_checks: usable } };
+}
+
+function mergeChecks(
+  wanted: RulesetRule,
+  current: RulesetRule,
+  heads: Heads,
+  out: Out,
+): RulesetRule {
   const want = (wanted.parameters?.['required_status_checks'] ?? []) as Check[];
   const have = (current.parameters?.['required_status_checks'] ?? []) as Check[];
   const merged = have.map((check) => ({ ...check }));
 
   for (const check of want) {
-    const found = merged.find((one) => one.context === check.context);
+    const found = merged.find((one) => sameContext(one.context, check.context));
 
     if (!found) {
+      if (neverRuns(check, heads, out)) continue;
+
       out.add('different', `required check \`${check.context}\` is missing`);
       merged.push(check);
     } else if (found.integration_id === undefined && check.integration_id !== undefined) {
       out.add('different', `required check \`${check.context}\` accepts a status from any app`);
-      found.integration_id = check.integration_id;
+
+      if (!neverRuns(check, heads, out)) found.integration_id = check.integration_id;
     } else if (check.integration_id !== found.integration_id)
       out.add('different', `required check \`${check.context}\` is pinned to another app, kept`);
   }
 
-  for (const check of have.filter((one) => !want.some((w) => w.context === one.context)))
+  for (const check of have.filter((one) => !want.some((w) => sameContext(w.context, one.context))))
     out.add('different', `required check \`${check.context}\`: ${KEPT}`);
 
   return {
@@ -46,7 +94,10 @@ function mergeChecks(wanted: RulesetRule, current: RulesetRule, out: Out): Rules
   };
 }
 
-/** A flag the file turns on is set; one GitHub already has on stays on. */
+/** The flags that protect more when they are off. */
+const OFF_IS_STRICT = new Set(['do_not_enforce_on_create']);
+
+/** A flag moves to its stricter value only; one that is stricter already stays. */
 function strictFlags(wanted: RulesetRule, current: RulesetRule, out: Out): Record<string, boolean> {
   const flags: Record<string, boolean> = {};
 
@@ -57,13 +108,15 @@ function strictFlags(wanted: RulesetRule, current: RulesetRule, out: Out): Recor
 
     if (value === has) continue;
 
+    const strict = !OFF_IS_STRICT.has(key);
+
     out.add(
       'different',
       `${wanted.type}.${key} is ${has}, the file says ${value}` +
-        (has ? ', not turned off by --apply' : ''),
+        (has === strict ? ', not loosened by --apply' : ''),
     );
 
-    flags[key] = true;
+    flags[key] = strict;
   }
 
   return flags;
@@ -105,7 +158,12 @@ function mergeReviews(wanted: RulesetRule, current: RulesetRule, out: Out): Rule
   };
 }
 
-function mergeRules(wanted: RulesetRule[], current: RulesetRule[], out: Out): RulesetRule[] {
+function mergeRules(
+  wanted: RulesetRule[],
+  current: RulesetRule[],
+  heads: Heads,
+  out: Out,
+): RulesetRule[] {
   const rules = current.map((rule) => {
     const want = wanted.find((one) => one.type === rule.type);
 
@@ -115,20 +173,28 @@ function mergeRules(wanted: RulesetRule[], current: RulesetRule[], out: Out): Ru
       return rule;
     }
 
-    if (rule.type === 'required_status_checks') return mergeChecks(want, rule, out);
+    if (rule.type === 'required_status_checks') return mergeChecks(want, rule, heads, out);
 
     return rule.type === 'pull_request' ? mergeReviews(want, rule, out) : rule;
   });
 
   for (const rule of wanted.filter((one) => !current.some((c) => c.type === one.type))) {
     out.add('different', `rule \`${rule.type}\` is missing`);
-    rules.push(rule);
+
+    const usable = newRule(rule, heads, out);
+
+    if (usable) rules.push(usable);
   }
 
   return rules;
 }
 
-function updateRuleset(wanted: Settings['ruleset'], current: LiveRuleset, out: Out): void {
+function updateRuleset(
+  wanted: Settings['ruleset'],
+  current: LiveRuleset,
+  heads: Heads,
+  out: Out,
+): void {
   const { include, exclude } = current.conditions.ref_name;
   const missing = wanted.conditions.ref_name.include.filter((ref) => !include.includes(ref));
 
@@ -137,7 +203,10 @@ function updateRuleset(wanted: Settings['ruleset'], current: LiveRuleset, out: O
   if (missing.length > 0)
     out.add('different', `\`${wanted.name}\` does not cover ${missing.join(', ')}`);
   if (exclude.length > 0) out.add('different', `\`${wanted.name}\` excludes ${exclude.join(', ')}`);
-  if ((current.bypass_actors?.length ?? 0) > 0)
+  // GitHub leaves the list out for a token that may not write the ruleset.
+  if (current.bypass_actors === undefined)
+    out.add('unknown', `\`${wanted.name}\`: its bypass actors could not be read`);
+  else if (current.bypass_actors.length > 0)
     out.add('different', `\`${wanted.name}\` has bypass actors: ${KEPT}`);
 
   const body = {
@@ -147,7 +216,7 @@ function updateRuleset(wanted: Settings['ruleset'], current: LiveRuleset, out: O
     enforcement: current.enforcement === 'active' ? 'active' : wanted.enforcement,
     conditions: { ref_name: { include: [...include, ...missing], exclude } },
     ...(current.bypass_actors ? { bypass_actors: current.bypass_actors } : {}),
-    rules: mergeRules(wanted.rules, current.rules, out),
+    rules: mergeRules(wanted.rules, current.rules, heads, out),
   };
 
   const before = {
@@ -159,8 +228,9 @@ function updateRuleset(wanted: Settings['ruleset'], current: LiveRuleset, out: O
     rules: current.rules,
   };
 
-  // Only when something tightens: what is kept as it is needs no write.
-  if (stable(body) !== stable(before))
+  // Only when something tightens: what is kept as it is needs no write. And never a PUT
+  // of a ruleset that was not read whole.
+  if (current.bypass_actors !== undefined && stable(body) !== stable(before))
     out.writes.push({
       method: 'PUT',
       path: `/rulesets/${current.id}`,
@@ -176,12 +246,11 @@ const contexts = (rules: readonly RulesetRule[]): string[] =>
 
 /** Names the checks it adds: one the repository never runs would block every pull request. */
 function tightening(name: string, before: RulesetRule[], after: RulesetRule[]): string {
-  const added = contexts(after).filter((context) => !contexts(before).includes(context));
+  const added = contexts(after).filter(
+    (context) => !contexts(before).some((one) => sameContext(one, context)),
+  );
 
-  const checks =
-    added.length === 0
-      ? ''
-      : `, requiring ${added.join(', ')} (a check that never runs blocks merging)`;
+  const checks = added.length === 0 ? '' : `, requiring ${added.join(', ')}`;
 
   return `tighten the ruleset \`${name}\`${checks}`;
 }
@@ -209,18 +278,23 @@ export function compareRuleset(settings: Settings, live: Live): Result {
 
   const { names, managed } = live.rulesets.value;
 
-  for (const name of names.filter((one) => one !== wanted.name))
+  for (const name of names.filter((one) => one !== (managed?.name ?? wanted.name)))
     out.add('note', `ruleset \`${name}\` left alone`);
 
-  if (managed) updateRuleset(wanted, managed, out);
+  if (managed) updateRuleset(wanted, managed, live.heads, out);
   else {
     out.add('different', `ruleset \`${wanted.name}\` is missing`);
+
+    const rules = wanted.rules.flatMap((rule) => newRule(rule, live.heads, out) ?? []);
+    const checks = contexts(rules);
 
     out.writes.push({
       method: 'POST',
       path: '/rulesets',
-      body: wanted,
-      says: `create the ruleset \`${wanted.name}\` (a required check that never runs blocks merging)`,
+      body: { ...wanted, rules },
+      says:
+        `create the ruleset \`${wanted.name}\`` +
+        (checks.length === 0 ? ' without a required check' : `, requiring ${checks.join(', ')}`),
     });
   }
 

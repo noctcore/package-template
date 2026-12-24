@@ -17,7 +17,7 @@ interface Reviewer {
 
 const CUSTOM = { protected_branches: false, custom_branch_policies: true };
 
-/** The reviewers to have after the write, or undefined when the file's cannot be added. */
+/** The reviewers to have after the write: the live ones, or else the file's. */
 function reviewersFor(
   wanted: EnvironmentSetting,
   current: LiveEnvironment | undefined,
@@ -34,6 +34,9 @@ function reviewersFor(
   if (filled.length < wanted.reviewers.length)
     out.add('skipped', `${at} reviewer: still the template's placeholder`);
 
+  for (const login of filled.filter((one) => users[one] === undefined))
+    out.add('unknown', `${at}: the reviewer ${login} could not be looked up`);
+
   if (have.length === 0) {
     // A missing environment is already said to be missing.
     if (current) out.add('different', `${at} has no required reviewer`);
@@ -42,12 +45,10 @@ function reviewersFor(
       users[login] === undefined ? [] : [{ type: 'User', id: users[login] }],
     );
 
-    if (filled.length > 0 && added.length === 0)
-      out.add('unknown', `${at}: no reviewer of the file could be looked up`);
-
     return { reviewers: added, added: added.length > 0 };
   }
 
+  // GitHub ignores the case of logins.
   const lower = names.map((name) => name.toLowerCase());
   const absent = filled.filter((login) => !lower.includes(login.toLowerCase()));
 
@@ -67,7 +68,10 @@ function reviewersFor(
   return { reviewers, added: false };
 }
 
-/** What to do about the branches: a new limit, and the branches to add. */
+/**
+ * What to do about the branches. Only a limit that is new is written: adding to one that
+ * is there, or replacing "protected branches", could let a branch deploy that may not now.
+ */
 function branchesFor(
   wanted: EnvironmentSetting,
   current: LiveEnvironment | undefined,
@@ -76,16 +80,25 @@ function branchesFor(
 ): { limit: boolean; add: string[] } {
   const at = `\`${wanted.name}\``;
   const policy = current?.deployment_branch_policy;
+  const only = wanted.branches.join(', ');
+  const byHand = `under Settings, Environments, ${at}, deployment branches and tags`;
 
-  if (!policy?.custom_branch_policies) {
-    if (current)
-      out.add(
-        'different',
-        `${at} accepts ${policy ? 'every protected branch' : 'every branch'}, ` +
-          `not ${wanted.branches.join(', ')} alone`,
-      );
+  if (!policy) {
+    if (current) out.add('different', `${at} accepts every branch, not ${only} alone`);
 
     return { limit: true, add: wanted.branches };
+  }
+
+  const none = { limit: false, add: [] };
+
+  if (!policy.custom_branch_policies) {
+    out.add(
+      'different',
+      `${at} accepts every protected branch, not ${only} alone: not changed by --apply. ` +
+        `Select the branches by hand ${byHand}`,
+    );
+
+    return none;
   }
 
   const read = branches.ok ? branches.value.branches[wanted.name] : undefined;
@@ -93,28 +106,23 @@ function branchesFor(
   if (!read?.ok) {
     out.add('unknown', `${at}: its branch list could not be read (${read?.why ?? 'not asked'})`);
 
-    return { limit: false, add: [] };
+    return none;
   }
 
+  // Branch names are git refs, so their case counts.
   const have = read.value.map((one) => (one.type === 'tag' ? `tag ${one.name}` : one.name));
   const missing = wanted.branches.filter((name) => !have.includes(name));
   const extra = have.filter((name) => !wanted.branches.includes(name));
 
   if (extra.length > 0)
+    out.add('different', `${at} also accepts ${extra.join(', ')}: ${KEPT}; remove it ${byHand}`);
+  if (missing.length > 0)
     out.add(
       'different',
-      `${at} also accepts ${extra.join(', ')}: ${KEPT}; remove it under Settings, Environments`,
+      `${at} does not accept ${missing.join(', ')}: not added by --apply. Add it by hand ${byHand}`,
     );
-  if (missing.length === 0) return { limit: false, add: [] };
 
-  out.add(
-    'different',
-    `${at} does not accept ${missing.join(', ')}` +
-      (have.length > 0 ? ': not added by --apply next to the branches already there' : ''),
-  );
-
-  // Another branch beside the ones already there would widen the limit.
-  return { limit: false, add: have.length > 0 ? [] : missing };
+  return none;
 }
 
 function environmentWrites(
@@ -125,8 +133,9 @@ function environmentWrites(
 ): void {
   if (!environments.ok) return;
 
-  const exists = environments.value.names.includes(wanted.name);
+  const spelled = environments.value.spelled[wanted.name];
   const read = environments.value.found[wanted.name];
+  const exists = spelled !== undefined;
 
   if (exists && !read?.ok) {
     out.add('unknown', `\`${wanted.name}\` could not be read (${read?.why ?? 'not asked'})`);
@@ -140,7 +149,8 @@ function environmentWrites(
 
   const { reviewers, added } = reviewersFor(wanted, current, live.users, out);
   const { limit, add } = branchesFor(wanted, current, environments, out);
-  const path = `/environments/${encodeURIComponent(wanted.name)}`;
+  const name = spelled ?? wanted.name;
+  const path = `/environments/${encodeURIComponent(name)}`;
 
   // An environment without a reviewer is what the release workflow refuses.
   if (!exists && reviewers.length === 0) return;
@@ -160,15 +170,22 @@ function environmentWrites(
         reviewers: reviewers.length > 0 ? reviewers : null,
         deployment_branch_policy: limit ? CUSTOM : (current?.deployment_branch_policy ?? null),
       },
-      says: `protect the environment \`${wanted.name}\``,
+      says: `protect the environment \`${name}\``,
+      ...(exists
+        ? {
+            then:
+              `check Settings, Environments, \`${name}\`, "Allow administrators to bypass": ` +
+              'the API has no field for it',
+          }
+        : {}),
     });
 
-  for (const name of add)
+  for (const branch of add)
     out.writes.push({
       method: 'POST',
       path: `${path}/deployment-branch-policies`,
-      body: { name, type: 'branch' },
-      says: `let \`${name}\` use the environment \`${wanted.name}\``,
+      body: { name: branch, type: 'branch' },
+      says: `let \`${branch}\` use the environment \`${name}\``,
     });
 }
 
@@ -184,7 +201,7 @@ export function compareEnvironments(settings: Settings, live: Live): Result {
 
   for (const wanted of settings.environments) environmentWrites(wanted, live, environments, out);
 
-  const known = settings.environments.map((environment) => environment.name);
+  const known = Object.values(environments.value.spelled);
 
   for (const name of environments.value.names.filter((one) => !known.includes(one)))
     out.add('note', `environment \`${name}\` left alone`);
