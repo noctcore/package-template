@@ -10,7 +10,7 @@
 
 ## Layout
 
-```
+```text
 packages/tplpkg/src            the package, one file per entry in its `exports`
 packages/tplpkg/tests          unit tests
 packages/tplpkg/tests/traps    one numbered test per trap, listed in TRAPS.md
