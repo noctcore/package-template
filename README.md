@@ -38,14 +38,18 @@ From a terminal, with the folder name you want:
 ```sh
 bun create noctcore/package-template rate-limit
 cd rate-limit
+git branch -M main
 bun run init
 ```
 
-Bun makes the first commit for you. Ignore its hint to run `bun dev`: there is no such script.
+Bun makes the first commit for you, on the branch your git is set to, often `master`. The workflows
+run only for `main`, so init refuses any other branch. Ignore Bun's hint to run `bun dev`: there is
+no such script.
 
 Or press **Use this template** on GitHub, clone the new repository, and run init in it:
 
 ```sh
+git branch -M main
 bun run init
 ```
 
@@ -61,11 +65,16 @@ git add --all
 git commit --message "chore(repo): make the package"
 ```
 
-Without a repository on GitHub yet, make one from the folder. With the button you have one, so
-`git push` is enough:
+Without a repository on GitHub yet, make one from the folder:
 
 ```sh
 gh repo create acme/rate-limit --public --source . --push
+```
+
+With the button you have one, so push to it:
+
+```sh
+git push --set-upstream origin main
 ```
 
 Then open `RELEASING.md` in your new repository. It has the steps for the first day and for the

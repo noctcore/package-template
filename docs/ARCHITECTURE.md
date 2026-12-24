@@ -133,6 +133,9 @@ Steps 1 to 3 are worked out in memory first, so `--dry-run` and a refused answer
 that fails later prints the commands that undo it: `git restore --staged --worktree .` and
 `git clean -fd`, both at the root, then `bun install`. They also drop every change a person made since init started writing.
 
+- **Only on `main`:** the workflows and the `release` environment name that branch, and a git without
+  settings makes `master`. Init refuses any other branch and prints the command that leads to `main`.
+  It renames nothing itself. A dry run works on every branch.
 - **Before it writes:** init refuses a tree with changes, with files hidden by `git update-index`, or
   with a person's ignored file in a folder it moves or deletes, or where it wants to create a file. It
   looks before the questions, after them, and once more right before the first write.
@@ -153,8 +156,10 @@ Packages stay `"private": true` until their first release, so nothing can publis
 ## Tested on real packages
 
 `.github/workflows/template-generate.yml` makes a package for each case in `scripts/generate/cases.ts`
-on every pull request and once a week. Each one is committed, cloned, installed from the lockfile and
-held to its own gate, its docs build, actionlint, zizmor and a second leftover scan. That scan shares
-no code with the one in init, and it reads the packed tarballs too. Another job plants what init has to
-refuse, and one gives the commands of the guides to bash, zsh and PowerShell. To run one case here,
+on every pull request and once a week. They run without any git settings, so the first branch is
+`master` until the commands of the README are followed. Each one is committed, cloned, installed from
+the lockfile and held to its own gate, its docs build, actionlint, zizmor and a second leftover scan. That scan shares
+no code with the one in init, and it reads the packed tarballs too. The `no-docs` case ends by
+removing the ESLint plugins as the README says, and runs the gate again. Another job plants what
+init has to refuse, and one gives the commands of the guides to bash, zsh and PowerShell. To run one case here,
 stage your changes and run `bun scripts/generate/package.ts two-packages`.

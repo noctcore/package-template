@@ -8,6 +8,7 @@
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { quoted } from '../init/commands.js';
 import { caseNamed, flagsOf } from './cases.js';
 import { leftoversIn } from './generated.js';
 import { assertCommitted, bun, capture, commitAll, exportTemplate, git, main } from './sandbox.js';
@@ -63,6 +64,30 @@ function refusals(root: string): void {
     init(root, ...flagsOf(ONE, { name: 'Rate Limit' }), DRY),
     '--name must start with a letter and use a-z, 0-9 and single hyphens',
   );
+}
+
+/** The branch a git without settings makes. Nothing but the refusal, and no branch is renamed. */
+function otherBranch(root: string): void {
+  const command = `git -C ${quoted(root)}`;
+  const why = 'and the workflows run only for main. Run this, then start again:';
+
+  git(root, 'branch', '--move', 'master');
+
+  assertRefused(
+    init(root, ...flagsOf(ONE)),
+    `this is the branch ${quoted('master')}, ${why}\n  ${command} branch -m main`,
+  );
+
+  git(root, 'branch', 'main');
+
+  assertRefused(
+    init(root, ...flagsOf(ONE)),
+    `this is the branch ${quoted('master')}, ${why}\n  ${command} switch main`,
+  );
+
+  git(root, 'switch', '--quiet', 'main');
+  git(root, 'branch', '--quiet', '--delete', 'master');
+  assertCommitted(root, 'a refused branch');
 }
 
 function secondRun(root: string): void {
@@ -129,6 +154,7 @@ await main('planted failures', async (folder, step) => {
     refusals(root);
   });
 
+  await step('another branch', () => otherBranch(root));
   await step('second run', () => secondRun(root));
   await step('second leftover scan', () => secondScan(root, folder));
 });

@@ -42,6 +42,7 @@ function run(cwd: string, command: string, ...args: string[]) {
       GIT_COMMITTER_NAME: 'test',
       GIT_COMMITTER_EMAIL: 'test@example.com',
       // The settings of the person who runs this must not matter: hooks, signing.
+      GIT_CONFIG_NOSYSTEM: '1',
       GIT_CONFIG_GLOBAL: join(BASE, 'no-such-file'),
     },
   });
@@ -95,6 +96,7 @@ function copy({
     ['init', '--quiet'],
     ['add', '--all'],
     ['commit', '--quiet', '--message', 'start'],
+    ['branch', '-M', 'main'],
   ])
     expect(run(root, 'git', ...args)).toEqual({ status: 0, output: '' });
 
@@ -140,6 +142,42 @@ describe('before anything is written', () => {
       expectRefused(init(root), path);
       rmSync(join(root, path));
     }
+  });
+
+  test('another branch than main is refused, and the printed command leads to main', () => {
+    const git = (...args: string[]) => run(root, 'git', ...args).output.trim();
+    const all = () => git('branch', '--format=%(refname:short) %(objectname)').split('\n').sort();
+    const commit = git('rev-parse', 'HEAD');
+
+    // What a git without settings makes: no `main` anywhere.
+    git('branch', '-m', 'master');
+
+    // Told to leave, with other branches of the person around it.
+    git('branch', 'idea');
+
+    for (const [start, command, after] of [
+      ['switch master', 'branch -m main', ['idea', 'main']],
+      ['switch idea', 'switch main', ['idea', 'main']],
+      ['switch --detach', 'switch main', ['idea', 'main']],
+    ] as const) {
+      git(...start.split(' '));
+
+      const before = all();
+      const result = init(root);
+
+      expectRefused(result, 'the workflows run only for main');
+      expect(all()).toEqual(before);
+      expect(init(root, {}, '--dry-run').status).toBe(0);
+
+      const [printed = ''] = printedCommands(result.output);
+
+      expect(printed).toEndWith(command);
+      expect(typed(root, printed).status).toBe(0);
+      expect(git('branch', '--show-current')).toBe('main');
+      expect(all()).toEqual(after.map((name) => `${name} ${commit}`));
+    }
+
+    git('branch', '-D', 'idea');
   });
 
   test('files hidden from git status are refused, and the printed commands show them again', () => {

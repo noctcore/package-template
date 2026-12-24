@@ -70,6 +70,15 @@ export function hiddenFromStatus(root: string): readonly string[] {
     .map((entry) => entry.slice(2));
 }
 
+/** The branch that is checked out, if any, and whether there is a `main`, here or on a remote. */
+export function branches(root: string): { readonly current?: string; readonly main: boolean } {
+  const [current = ''] = git(root, ['branch', '--show-current']).split('\n');
+  const refs = ['refs/heads/main', 'refs/remotes/*/main'];
+  const main = git(root, ['for-each-ref', '--format=%(refname)', ...refs]) !== '';
+
+  return current === '' ? { main } : { current, main };
+}
+
 /** Every file git knows or would add. Ignored files are build output and stay out. */
 export function readTree(root: string): Tree {
   const paths = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'])
