@@ -65,23 +65,44 @@ function compareVisibility(live: Live): Result {
     );
   else out.add('unknown', "private: not in GitHub's answer, and a release needs a public one");
 
-  return { ...out, hold: true };
+  return { ...out, hold: ['make the repository public'] };
 }
 
-/** Every workflow, and the branch limit of the `release` environment, name `main`. */
+/**
+ * Every workflow, and the branch limit of the `release` environment, name `main`. The ruleset
+ * covers the default branch, so written now it would protect the wrong one.
+ */
 function compareDefaultBranch(live: Live): Result {
   const out = collector('repository');
   const branch = live.repository['default_branch'];
 
-  if (branch === undefined) out.add('unknown', "default_branch: not in GitHub's answer");
-  else if (branch !== 'main')
+  if (branch === 'main') return out;
+
+  if (typeof branch === 'string')
     out.add(
       'different',
       `the default branch is ${show(branch)}, and the workflows and the release run only for ` +
-        '`main`: not changed by --apply. Rename it under Settings, General, Default branch',
+        `\`main\`. ${mainByHand(live, branch)}`,
     );
+  else out.add('unknown', "default_branch: not in GitHub's answer, and a release needs `main`");
 
-  return out;
+  return { ...out, hold: ['make `main` the default branch'] };
+}
+
+/** GitHub refuses to rename a branch to a name that is taken. */
+function mainByHand({ name, main }: Live, branch: string): string {
+  const rename =
+    `\`gh api -X POST repos/${name}/branches/${encodeURIComponent(branch)}/rename ` +
+    '-f new_name=main`';
+
+  const choose = `\`gh api -X PATCH repos/${name} -f default_branch=main\``;
+
+  if (!main.ok)
+    return `Rename it with ${rename}, or, if there is a \`main\` already, choose that: ${choose}`;
+
+  return main.value
+    ? `There is a \`main\` already. Make it the default one with ${choose}`
+    : `Rename it with ${rename}`;
 }
 
 function compareRepository(settings: Settings, live: Live): Result {
@@ -372,8 +393,6 @@ function compareLabels(settings: Settings, live: Live): Result {
 
 /** In the order the writes are made: the ruleset last, when the rest is in place. */
 export function compare(settings: Settings, live: Live): Result {
-  const visibility = compareVisibility(live);
-
   const compared = [
     compareRepository,
     compareSecurity,
@@ -384,11 +403,12 @@ export function compare(settings: Settings, live: Live): Result {
     compareRuleset,
   ].map((one) => one(settings, live));
 
-  const results = [visibility, compareDefaultBranch(live), ...compared];
+  const results = [compareVisibility(live), compareDefaultBranch(live), ...compared];
+  const hold = results.flatMap((result) => result.hold ?? []);
 
   return {
     items: results.flatMap((result) => result.items),
     writes: results.flatMap((result) => result.writes),
-    ...(visibility.hold ? { hold: true } : {}),
+    ...(hold.length > 0 ? { hold } : {}),
   };
 }

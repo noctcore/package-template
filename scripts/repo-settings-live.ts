@@ -141,6 +141,8 @@ export interface Live {
   /** `owner/name`. */
   name: string;
   heads: Heads;
+  /** Whether there is a branch `main`, asked only when it is not the default one. */
+  main: Read<boolean>;
   repository: LiveRepository;
   workflow: Read<{
     default_workflow_permissions: string;
@@ -269,6 +271,15 @@ function readHeads(gh: Gh, base: string): Heads {
   return heads;
 }
 
+/** The repository itself was read, so a 404 says there is no such branch. */
+function readMain(gh: Gh, base: string): Read<boolean> {
+  const answer = call(gh, 'GET', `${base}/branches/main`);
+
+  return answer.status === 200 || answer.status === 404
+    ? { ok: true, value: answer.status === 200 }
+    : { ok: false, why: answer.why };
+}
+
 /** Everything the compare needs, or the reason the repository itself cannot be read. */
 export function readLive(gh: Gh, repository: string, settings: Settings): Read<Live> {
   const base = `repos/${repository}`;
@@ -291,6 +302,8 @@ export function readLive(gh: Gh, repository: string, settings: Settings): Read<L
     value: {
       name: repository,
       heads: readHeads(gh, base),
+      main:
+        repo.value['default_branch'] === 'main' ? { ok: true, value: true } : readMain(gh, base),
       repository: repo.value,
       workflow: get(gh, `${base}/actions/permissions/workflow`),
       alerts: presence(gh, `${base}/vulnerability-alerts`, admin),

@@ -342,12 +342,52 @@ describe('setup-repo, a repository that cannot release', () => {
     });
   }
 
-  test('says so when the default branch is not main, and renames nothing', () => {
-    const result = run(changed(matching(), { default_branch: 'master' }), ['--apply'], NAME);
+  const MAIN = `GET ${BASE}/branches/main`;
+  const rename = `gh api -X POST repos/${NAME}/branches/old%2Fone/rename -f new_name=main`;
+  const choose = `gh api -X PATCH repos/${NAME} -f default_branch=main`;
 
-    expect(result.text).toContain('the default branch is "master"');
+  for (const [what, status, says, not] of [
+    ['and there is no main', 404, [rename], [choose]],
+    ['and there is a main beside it', 200, [choose], [rename]],
+    ['and nobody can say whether there is a main', 500, [rename, choose], []],
+  ] as const)
+    test(`writes nothing when the default branch is another one, ${what}`, () => {
+      const answers = { ...changed(empty(), { default_branch: 'old/one' }), [MAIN]: { status } };
+      const result = run(answers, ['--apply'], NAME);
+
+      expect(result.text).toContain('the default branch is "old/one"');
+
+      for (const command of says) expect(result.text).toContain(command);
+
+      for (const command of not) expect(result.text).not.toContain(command);
+
+      expect(result.writes).toEqual([]);
+      expect(result.text).toContain('Nothing was written. First make `main` the default branch');
+      expect(result.text).not.toContain('npm publish');
+      expect(result.code).toBe(2);
+    });
+
+  test('writes nothing when GitHub does not name the default branch', () => {
+    const result = run(changed(empty(), { default_branch: undefined }), ['--apply'], NAME);
+
+    expect(result.text).toContain('unknown  repository: default_branch');
     expect(result.writes).toEqual([]);
-    expect(result.code).toBe(1);
+    expect(result.code).toBe(2);
+  });
+
+  test('names both when it is private and on another branch', () => {
+    const more = { private: true, default_branch: 'master' };
+    const result = run(changed(empty(), more), ['--apply'], NAME);
+
+    expect(result.text).toContain(
+      'First make the repository public, and make `main` the default branch',
+    );
+
+    expect(result.writes).toEqual([]);
+  });
+
+  test('exits 1 for another default branch in a repository that matches otherwise', () => {
+    expect(run(changed(matching(), { default_branch: 'master' })).code).toBe(1);
   });
 });
 
