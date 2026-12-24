@@ -34,7 +34,7 @@ const workflow = Bun.YAML.parse(source) as {
 };
 
 const HERE = "github.repository == 'noctcore/package-template'";
-const { package: packages, planted, 'generate-ok': verdict } = workflow.jobs;
+const { package: packages, planted, guides, 'generate-ok': verdict } = workflow.jobs;
 
 describe('the cases', () => {
   // Written out once more on purpose: removing or weakening a case has to change this list too.
@@ -81,7 +81,10 @@ describe('the workflow', () => {
     expect(packages?.steps.at(-1)?.env).toEqual({ CASE: '${{ matrix.case }}' });
     expect(commands(planted)).toEqual(['bun scripts/generate/planted.ts']);
 
-    expect([packages?.if, planted?.if]).toEqual([HERE, HERE]);
+    expect(commands(guides)).toEqual(['bun test ./scripts/init/docs-commands.test.ts']);
+    expect(guides?.steps.at(-1)?.env).toEqual({ REQUIRE_SHELLS: '1' });
+
+    expect([packages?.if, planted?.if, guides?.if]).toEqual([HERE, HERE, HERE]);
     expect(source).not.toContain('continue-on-error');
 
     const steps = Object.values(workflow.jobs).flatMap((job) => job.steps);

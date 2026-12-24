@@ -42,10 +42,9 @@ Tpldescription.
 
 ```sh
 bun add @tplscope/tplpkg
-# or: pnpm add / npm install
 ```
 
-Node 22 or later.
+`pnpm add` and `npm install` work the same way. Node 22 or later.
 
 ## Quick start
 

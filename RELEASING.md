@@ -3,30 +3,77 @@
 Releases are driven by [changesets](https://github.com/changesets/changesets) and the `release`
 workflow (`.github/workflows/release.yml`). All packages share one version.
 
-1. A pull request that changes a published package adds a changeset (`bun run changeset`) in the
-   entry format of [.changeset/README.md](.changeset/README.md). The `changeset` workflow fails a
-   pull request that changes a package without one; a change that releases nothing adds
-   `bun run changeset --empty`.
-2. When changesets land on `main`, the release workflow opens or updates a **Version Packages** pull
-   request, with no approval. Its diff shows the versions and the exact release notes.
-3. That pull request is pushed with `GITHUB_TOKEN`, so GitHub starts no CI for it. Close and reopen
-   it (or push an empty commit to its branch) so the required checks run, then merge it.
-4. The merge, with no changesets pending and a version npm does not have, starts the `publish` job,
-   which **waits for your approval**. Once approved it builds and tests, publishes to npm, pushes
-   the `<name>@<version>` tags and creates one GitHub release, `v<version>`. Nothing else publishes.
+Each step below says who does it: **You**, or **Automatic** for GitHub Actions. A new repository
+needs [the first day](#the-first-day) and [the first release](#the-first-release) once, in that
+order. After that only [every release](#every-release) is left.
+
+## Every release
+
+1. **You:** add a changeset (`bun run changeset`) to each pull request that changes a published
+   package, in the entry format of [.changeset/README.md](.changeset/README.md). The `changeset`
+   workflow fails a pull request that changes a package without one. A change that releases nothing
+   adds `bun run changeset --empty`.
+2. **Automatic:** when changesets land on `main`, the release workflow opens or updates a **Version
+   Packages** pull request, with no approval. Its diff shows the versions and the exact release notes.
+3. **You:** close and reopen that pull request, or push an empty commit to its branch. It is pushed
+   with `GITHUB_TOKEN`, so GitHub starts no CI for it on its own. Merge it when the checks are green.
+4. **Automatic:** the merge starts the `publish` job when no changesets are pending and npm does not
+   have the version yet. The job waits for your approval.
+5. **You:** approve it: open the run under Actions, then "Review deployments".
+6. **Automatic:** it builds and tests, publishes to npm, pushes the `<name>@<version>` tags and
+   creates one GitHub release, `v<version>`. Nothing else publishes.
 
 Pending changesets combine: two minors waiting at once release as one minor.
 
-## Before the first release
+## The first day
 
-The workflow does nothing until you finish these. The order matters.
+Start when the code is on `main` on GitHub. You need admin rights on the repository, and `gh` logged
+in (`gh auth login`).
 
-`bun scripts/setup-repo.ts` shows which repository settings below are still missing, and prints the
-npm commands with your names in them. It only reads; `--apply` writes, after you type the repository
-name. `--apply` never deletes and never loosens a setting: it prints how to turn on a merge method or
-"Allow GitHub Actions to create and approve pull requests" (step 2) yourself, and it does not set the
-variable or run npm. It requires a check only once a recent pull request has had it, so run it again
-after your first pull request is green.
+1. **Automatic:** the first push runs CI, CodeQL and the workflow linter. The release and Scorecard
+   workflows skip their jobs until step 4 of the first release.
+2. **You:** see which settings are missing. This only reads:
+
+   ```sh
+   bun scripts/setup-repo.ts
+   ```
+
+   It compares GitHub with `.github/settings/` and ends with the npm commands for the first release.
+   Leave those for that day.
+3. **You:** write the settings. It asks you to type the repository name first:
+
+   ```sh
+   bun scripts/setup-repo.ts --apply
+   ```
+
+   This creates the labels, a rule set for `main`, and the `release` environment with
+   `tplmaintainer` as reviewer and `main` as the only branch. It turns on Dependabot alerts, secret
+   scanning and private vulnerability reports. `--apply` never deletes and never loosens a setting.
+4. **You:** do by hand what it prints and does not write. The release needs one of them: tick "Allow
+   GitHub Actions to create and approve pull requests" (Settings, Actions, General). In a new
+   repository it also lists "Automatically delete head branches" (Settings, General, Pull Requests),
+   and the variables that turn on releases and the docs site. Leave the variables for later.
+5. **You:** open a first pull request. A good one replaces the example code in `packages/tplpkg/src`
+   and `packages/tplpkg/tests`, the trap `T01` with its row in `TRAPS.md`, and the text about claims
+   in `README.md`, `CONTRIBUTING.md` and the docs. Fill in "What counts" in
+   `SECURITY.md` as well. Run `bun run build` and `bun run api:update` when the public API changed,
+   then `bun run gate`.
+6. **Automatic:** the checks run. `ci ok`, `changeset status`, `codeql · javascript-typescript` and
+   `dependency review` have to be green. In a private repository without GitHub's paid code security,
+   the last two and `zizmor` stay red.
+7. **You:** require those four checks, now that a pull request has had them. Run the same command
+   again, then merge:
+
+   ```sh
+   bun scripts/setup-repo.ts --apply
+   ```
+
+   A check that never runs blocks every pull request, so the script does not require one it has not
+   seen.
+
+### Settings by hand
+
+Without the script, set these yourself. The files in `.github/settings/` have every value.
 
 1. Create the `release` environment (Settings, Environments): yourself as required reviewer,
    deployment branches limited to `main`. A job that names an environment that does not exist makes
@@ -38,14 +85,63 @@ after your first pull request is green.
    `release`, `dependencies`, `ci`, `bug`, `enhancement`, `documentation`, `area: testing`,
    `area: docs` and one `pkg:` label per package (`pkg: tplpkg`, as in `.github/labeler.yml`).
 4. Turn on the dependency graph (Settings, Code security). The `dependency review` check fails
-   without it. A private repository also needs GitHub code scanning: without it the `zizmor`,
-   CodeQL and `dependency review` checks are red.
-5. Remove `"private": true` from each package you want to publish, in a pull request with a
-   changeset. A private package is never published, and its version is not raised.
-6. Create each package name on npm with a placeholder publish (see [npm](#npm)).
-7. Set the repository variable `RELEASES_ENABLED` to `true` (Settings, Secrets and variables,
-   Actions, Variables). This also turns on the Scorecard workflow. Setting a variable starts
-   nothing, so start the `release` workflow by hand from `main` (Actions, release, Run workflow).
+   without it.
+5. Add a rule set for `main` that requires a pull request and the four checks above.
+
+## The first release
+
+npm accepts a release from this repository only through a connection called a trusted publisher, and
+it can be added only to a package that exists. So you create each name once by hand, with an empty
+placeholder version. The real versions all come from the workflow.
+
+1. **You:** open a pull request that removes `"private": true` from each `packages/*/package.json`
+   you want to publish. In the same pull request, say in `.changeset/first-release.md` what the
+   package does, in one sentence: it is the release note. Do not start it with "First release:",
+   because a word or two with a colon is read as a label; `bun run check:changesets` tells you. The
+   changed file also counts as the changeset of this pull request, and without one the
+   `changeset status` check fails. Merge it when it is green. A private package is never published,
+   and its version is not raised.
+2. **You:** see what npm would get. This publishes nothing:
+
+   ```sh
+   bun run release:dry-run
+   ```
+
+3. **You:** create each package name on npm, logged in (`npm login`) with 2FA. Use a new empty folder
+   outside this repository for each one:
+
+   ```sh
+   npm init --yes --scope=@tplscope
+   npm pkg set name=@tplscope/tplpkg version=0.0.1 repository.type=git repository.url=git+https://github.com/tplowner/tplpkg.git
+   npm publish --access public
+   ```
+
+4. **You:** turn releases on, which also turns on the Scorecard workflow. Setting a variable starts
+   nothing, so start the workflow as well:
+
+   ```sh
+   gh variable set RELEASES_ENABLED --body true --repo tplowner/tplpkg
+   gh workflow run release.yml --ref main --repo tplowner/tplpkg
+   ```
+
+5. **Automatic:** the workflow opens the Version Packages pull request for `0.1.0`. The `plan` job
+   warns that `0.0.0` is not on npm. That is expected here: `0.0.0` was never meant to be published.
+6. **You:** close and reopen that pull request so its checks run, then merge it.
+7. **Automatic:** the merge starts the workflow again, and the `publish` job waits for your approval.
+   If `plan` fails instead, it says what is wrong with the `release` environment.
+8. **You:** while `publish` waits, bind each package to the `release` environment, as described
+   [below](#bind-each-package-to-the-release-environment). Not earlier: an unused connection expires
+   after 2 days.
+9. **You:** approve the run: Actions, the waiting run, "Review deployments".
+10. **Automatic:** it publishes `0.1.0`, pushes the tags and creates the GitHub release `v0.1.0`.
+11. **You:** check the version on npm, then mark the placeholder so nobody installs it:
+
+    ```sh
+    npm view @tplscope/tplpkg version
+    npm deprecate @tplscope/tplpkg@0.0.1 "Empty placeholder, use a later version"
+    ```
+
+A package you add later needs steps 1, 3 and 8 again.
 
 ## The release approval
 
@@ -99,26 +195,17 @@ Never run `npm publish` by hand for a real version, and never push release tags 
 Publishing uses npm trusted publishing (GitHub OIDC). There is no npm token in this repository, and
 every version carries provenance.
 
-A new package name has to exist on npm before a trusted publisher can be added to it, so create it
-once with a placeholder, from an empty folder outside the repository, logged in with 2FA:
-
-```sh
-npm init --yes --scope=@tplscope
-npm pkg set name=@tplscope/tplpkg version=0.0.1 repository.type=git repository.url=git+https://github.com/tplowner/tplpkg.git
-npm publish --access public
-```
-
 ### Bind each package to the `release` environment
 
 Each package needs a trusted publisher that names the environment `release`. One that names no
 environment accepts a `release.yml` on any branch that drops `environment:`, so the approval is not
-enforced against someone who can push a branch. A connection cannot be edited, and a package can
-hold several, so adding a bound one beside an unbound one is not enough.
+enforced against someone who can push a branch. A package can have up to 10 connections and one
+cannot be edited, so adding a bound one beside an unbound one is not enough. **You** do all of this:
 
 1. **If a package already has a connection that names no environment, delete it first**, on every
    package at once (package, Settings, Trusted publishing). From then on CI cannot publish with it,
    so it fails closed. (Inferred: the npm docs do not say what a publish gets when no connection is
-   left.)
+   left.) A new package has none.
 2. **Add the bound connection only while a `publish` run is waiting for your approval**, then
    approve the run. An unused connection expires after 2 days. Add a GitHub Actions connection:
    owner `tplowner`, repository `tplpkg`, workflow `release.yml`, environment `release`, and allow
@@ -126,18 +213,40 @@ hold several, so adding a bound one beside an unbound one is not enough.
 3. **If a connection expired, delete it** before you add it again.
 
 npm does not check the values when you save them (inferred: the docs do not say it does), so a typo
-shows only when the publish fails. The same from a terminal (npm 11.15.0 or later, logged in with
-2FA):
+shows only when the publish fails.
+
+The same from a terminal, logged in with 2FA. `npm trust` needs npm 11.15.0 or later, which is newer
+than the npm that comes with Node 22; `npm install --global npm@latest` updates it. List the
+connections first:
 
 ```sh
 npm trust list @tplscope/tplpkg
+```
+
+Delete one that names no environment, with its id in place of `ID_FROM_THE_LIST`:
+
+```sh
 npm trust revoke @tplscope/tplpkg --id=ID_FROM_THE_LIST
+```
+
+Add the bound one:
+
+```sh
 npm trust github @tplscope/tplpkg --file release.yml --repository tplowner/tplpkg --environment release --allow-publish
 ```
 <!-- tpl:if docs -->
 
 ## The docs site
 
-The docs workflow is off too. Enable Pages (Settings, Pages, source GitHub Actions), then set the
-repository variable `PAGES_ENABLED` to `true`.
+The docs workflow builds the site on every change to it, and does not deploy until you turn that on:
+
+1. **You:** choose GitHub Actions as the source under Settings, Pages.
+2. **You:** set the variable and start the first deploy:
+
+   ```sh
+   gh variable set PAGES_ENABLED --body true --repo tplowner/tplpkg
+   gh workflow run docs.yml --ref main --repo tplowner/tplpkg
+   ```
+
+3. **Automatic:** the site is built and deployed, now and after every later change on `main`.
 <!-- tpl:end -->
