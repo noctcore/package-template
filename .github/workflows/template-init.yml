@@ -17,6 +17,8 @@ concurrency:
 jobs:
   generate:
     name: generate · windows
+    # A repository made from the template has this file until init runs.
+    if: github.repository == 'noctcore/package-template'
     runs-on: windows-latest
     timeout-minutes: 15
     defaults:
