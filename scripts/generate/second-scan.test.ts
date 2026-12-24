@@ -45,6 +45,9 @@ describe('a folder', () => {
     ['a placeholder', 'by TPLOWNER', 'tplowner'],
     ['a marker', '# tpl:end', 'tpl:end'],
     ['a placeholder nobody listed', 'const x = tplRegion;', 'tplregion'],
+    ['a constant nobody listed', 'TPL_REGION=eu', 'tpl_region'],
+    ['a marker with a typo', '# tpl:fi redis', 'tpl:fi'],
+    ['a marker with a space in it', '# tpl: if redis', 'tpl:'],
     ['a path that only the template has', 'see docs/ARCHITECTURE.md', 'docs/architecture.md'],
   ])('%s is found in the content', (_name, content, word) => {
     expect(scan({ 'a.txt': content })).toEqual([`a.txt: ${word} in the content`]);
@@ -88,9 +91,12 @@ describe('the tarballs', () => {
   const IDENTITY: Identity = {
     packages: { limit: '@acme/limit' },
     description: 'Counts.',
+    holder: 'Jane Doe',
     repository: 'acme/limit',
     homepage: 'https://acme.dev/',
   };
+
+  const LICENCE = 'MIT License\n\nCopyright (c) 2030 Jane Doe\n';
 
   const MANIFEST = {
     name: '@acme/limit',
@@ -104,6 +110,8 @@ describe('the tarballs', () => {
 
   function pack(manifest: object, files: Readonly<Record<string, string>> = {}) {
     const root = folder({
+      LICENSE: LICENCE,
+      'packages/limit/LICENSE': LICENCE,
       'packages/limit/package.json': JSON.stringify({ ...MANIFEST, ...manifest }),
       'packages/limit/dist/a.js': 'export {};',
       ...files,
@@ -126,6 +134,17 @@ describe('the tarballs', () => {
     expect(pack({ homepage: 'https://acme.dev', description: 'Count.' })).toEqual([
       'acme-limit-0.0.0.tgz: description is "Count.", not "Counts."',
       'acme-limit-0.0.0.tgz: homepage is "https://acme.dev", not "https://acme.dev/"',
+    ]);
+  });
+
+  test.each([
+    ['the one of the template', 'MIT No Attribution\n\nCopyright (c) 2026 noctcore\n'],
+    ['one for somebody else', LICENCE.replace('Jane', 'John')],
+  ])('another licence is found: %s', (_name, licence) => {
+    expect(pack({}, { LICENSE: licence })).toEqual([expect.stringMatching(/^LICENSE is/u)]);
+
+    expect(pack({}, { 'packages/limit/LICENSE': licence })).toEqual([
+      expect.stringMatching(/^acme-limit-0\.0\.0\.tgz: LICENSE is/u),
     ]);
   });
 

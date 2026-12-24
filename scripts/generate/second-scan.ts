@@ -36,8 +36,8 @@ const TRACES = [
   'init-started',
 ];
 
-/** Any other word with the prefix: a placeholder that is not in the list yet. */
-const UNKNOWN = /(?<![a-z0-9])tpl[a-z]\w*/gu;
+/** Any other word with the prefix: a placeholder not in the list yet, or a marker with a typo. */
+const UNKNOWN = /(?<![a-z0-9])tpl(?::|_?[a-z])\w*/gu;
 
 const SKIPPED = new Set(['.git', 'node_modules']);
 const NUL = 0;
@@ -90,6 +90,8 @@ export interface Identity {
   /** The npm name of each package, by its folder in `packages/`. */
   readonly packages: Readonly<Record<string, string>>;
   readonly description: string;
+  /** Who the licence names. */
+  readonly holder: string;
   /** `owner/name` on GitHub. */
   readonly repository: string;
   readonly homepage: string;
@@ -123,6 +125,15 @@ function wrongFields(manifest: Manifest, folder: string, identity: Identity): re
   );
 }
 
+/** The licence of the template is not the one of a package. */
+function wrongLicence(folder: string, { holder }: Identity): readonly string[] {
+  const [title = '', , copyright = ''] = readFileSync(join(folder, 'LICENSE'), 'utf8').split('\n');
+
+  const right = title === 'MIT License' && /^Copyright \(c\) \d{4} (.*)$/u.exec(copyright)?.[1];
+
+  return right === holder ? [] : [`LICENSE is "${title}, ${copyright}", not MIT for ${holder}`];
+}
+
 /** One line per leftover in the names, the bytes and the package.json files below `root`. */
 export function scanFolder(root: string): readonly string[] {
   const files = filesIn(root);
@@ -150,7 +161,7 @@ function command(cwd: string, program: string, args: readonly string[]): void {
 
 /**
  * Packs every package into `scratch`, which has to be outside the repository, and
- * scans what is inside.
+ * scans what is inside. The licence of the repository itself is looked at too.
  */
 export function scanTarballs(root: string, scratch: string, identity: Identity): readonly string[] {
   const folders = readdirSync(join(root, 'packages')).sort();
@@ -159,7 +170,7 @@ export function scanTarballs(root: string, scratch: string, identity: Identity):
   if (folders.join() !== expected.join())
     return [`packages/ has ${folders.join(', ')}, not ${expected.join(', ')}`];
 
-  return folders.flatMap((folder) => {
+  const packed = folders.flatMap((folder) => {
     const destination = join(scratch, folder);
 
     mkdirSync(destination);
@@ -187,8 +198,11 @@ export function scanTarballs(root: string, scratch: string, identity: Identity):
       ...wordsIn(tarball).map((word) => `${word} in the file name`),
       ...scanFolder(join(destination, 'package')),
       ...wrongFields(manifest, folder, identity),
+      ...wrongLicence(join(destination, 'package'), identity),
     ];
 
     return problems.map((problem) => `${tarball}: ${problem}`);
   });
+
+  return [...wrongLicence(root, identity), ...packed];
 }

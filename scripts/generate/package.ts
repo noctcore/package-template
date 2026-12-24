@@ -59,7 +59,8 @@ await main(`generate ${one.id}`, async (folder, step) => {
     });
   } finally {
     // Never throws, which would hide why the gate failed.
-    if (one.services.length > 0) capture(clone, process.execPath, ['run', 'services:down']);
+    if (one.services.length > 0)
+      capture(clone, process.execPath, ['run', 'services:down', '--volumes']);
   }
 
   await step('docs', () => {
