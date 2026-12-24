@@ -124,11 +124,22 @@ export interface LiveEnvironment {
 
 export interface Environments {
   names: string[];
+  /** GitHub's spelling of each wanted name: it ignores the case of environment names. */
+  spelled: Record<string, string>;
   found: Record<string, Read<LiveEnvironment>>;
   branches: Record<string, Read<{ name: string; type?: string }[]>>;
 }
 
+/** The checks the heads of the latest pull requests have, and why one was not read. */
+export interface Heads {
+  checks: { context: string; app?: number | undefined }[];
+  failed?: string;
+}
+
 export interface Live {
+  /** `owner/name`. */
+  name: string;
+  heads: Heads;
   repository: LiveRepository;
   workflow: Read<{
     default_workflow_permissions: string;
@@ -138,7 +149,7 @@ export interface Live {
   graph: Read<boolean>;
   reporting: Read<{ enabled: boolean }>;
   variables: Read<{ name: string; value: string }[]>;
-  labels: Read<{ name: string }[]>;
+  labels: Read<{ name: string; color?: string; description?: string | null }[]>;
   rulesets: Read<{ names: string[]; managed: LiveRuleset | undefined }>;
   environments: Read<Environments>;
   /** The id of each reviewer the files name, when GitHub knows the login. */
@@ -157,11 +168,14 @@ function readRuleset(gh: Gh, base: string, wanted: Ruleset): Live['rulesets'] {
 
   const names = all.value.map((ruleset) => ruleset.name);
 
-  // A tag ruleset may carry the same name; its target is not in every answer.
-  const id = all.value.find(
+  // A tag ruleset may carry the same name; its target is not in every answer. A name that
+  // differs in case only is taken for the same ruleset, which can only tighten it.
+  const same = all.value.filter(
     (ruleset) =>
-      ruleset.name === wanted.name && (ruleset.target ?? wanted.target) === wanted.target,
-  )?.id;
+      sameName(ruleset.name, wanted.name) && (ruleset.target ?? wanted.target) === wanted.target,
+  );
+
+  const id = (same.find((ruleset) => ruleset.name === wanted.name) ?? same[0])?.id;
 
   if (id === undefined) return { ok: true, value: { names, managed: undefined } };
 
@@ -181,12 +195,17 @@ function readEnvironments(gh: Gh, base: string, wanted: readonly string[]): Live
   if (!all.ok) return all;
 
   const names = all.value.map((environment) => environment.name);
-  const environments: Environments = { names, found: {}, branches: {} };
+  const environments: Environments = { names, spelled: {}, found: {}, branches: {} };
 
-  for (const name of wanted.filter((one) => names.includes(one))) {
-    const at = `${base}/environments/${encodeURIComponent(name)}`;
+  for (const name of wanted) {
+    const spelled = names.find((one) => sameName(one, name));
+
+    if (spelled === undefined) continue;
+
+    const at = `${base}/environments/${encodeURIComponent(spelled)}`;
     const found = get<LiveEnvironment>(gh, at);
 
+    environments.spelled[name] = spelled;
     environments.found[name] = found;
 
     if (found.ok && found.value.deployment_branch_policy?.custom_branch_policies)
@@ -199,6 +218,54 @@ function readEnvironments(gh: Gh, base: string, wanted: readonly string[]): Live
   }
 
   return { ok: true, value: environments };
+}
+
+const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+interface CheckRun {
+  name: string;
+  app?: { id?: number };
+}
+
+/** How many pull requests back a check still counts as one the repository produces. */
+const RECENT = 10;
+
+/** Pull request heads, not main: some workflows never run on a push. */
+function readHeads(gh: Gh, base: string): Heads {
+  const pulls = get<{ head: { sha: string } }[]>(
+    gh,
+    `${base}/pulls?state=all&sort=updated&direction=desc&per_page=${RECENT}`,
+  );
+
+  const heads: Heads = { checks: [] };
+
+  if (!pulls.ok) return { ...heads, failed: pulls.why };
+
+  for (const { head } of pulls.value) {
+    const runs = list(
+      gh,
+      `${base}/commits/${head.sha}/check-runs`,
+      100,
+      (body) => (body as { check_runs: CheckRun[] }).check_runs,
+    );
+
+    const statuses = list(
+      gh,
+      `${base}/commits/${head.sha}/status`,
+      100,
+      (body) => (body as { statuses: { context: string }[] }).statuses,
+    );
+
+    if (runs.ok)
+      heads.checks.push(...runs.value.map((run) => ({ context: run.name, app: run.app?.id })));
+    else heads.failed = runs.why;
+
+    // A commit status says nothing about the app that set it.
+    if (statuses.ok) heads.checks.push(...statuses.value.map(({ context }) => ({ context })));
+    else heads.failed = statuses.why;
+  }
+
+  return heads;
 }
 
 /** Everything the compare needs, or the reason the repository itself cannot be read. */
@@ -221,6 +288,8 @@ export function readLive(gh: Gh, repository: string, settings: Settings): Read<L
   return {
     ok: true,
     value: {
+      name: repository,
+      heads: readHeads(gh, base),
       repository: repo.value,
       workflow: get(gh, `${base}/actions/permissions/workflow`),
       alerts: presence(gh, `${base}/vulnerability-alerts`, admin),

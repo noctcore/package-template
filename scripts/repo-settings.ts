@@ -6,6 +6,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { checkShape } from './repo-settings-shape';
+
 export interface RulesetRule {
   type: string;
   parameters?: Record<string, unknown>;
@@ -77,6 +79,8 @@ export interface Item {
 }
 
 export interface Write {
+  /** What a person has to look at once this is written. */
+  then?: string;
   method: 'PATCH' | 'POST' | 'PUT';
   /** Below `repos/{owner}/{repo}`. */
   path: string;
@@ -116,7 +120,13 @@ export function namedPackage(name: string): Package {
 }
 
 export function readSettings(root: string, packages: readonly Package[]): Settings {
-  const file = (name: string): unknown => json(join(root, '.github', 'settings', name));
+  const file = (name: string): unknown => {
+    const value = json(join(root, '.github', 'settings', name));
+
+    checkShape(name, value);
+
+    return value;
+  };
 
   const repo = file('repo.json') as Pick<
     Settings,
