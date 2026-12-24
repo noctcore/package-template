@@ -120,12 +120,15 @@ Any number of packages named `tplpkg-<suffix>`. Each is a copy of `template/pack
 
 Steps 1 to 3 are worked out in memory first, so `--dry-run` and a refused answer write nothing. A run
 that fails later prints the commands that undo it: `git restore .` and `git clean -fd`, both at the
-root, then `bun install`.
+root, then `bun install`. They also drop every change a person made since init started writing.
 
 - **Before it writes:** init refuses a tree with changes, with files hidden by `git update-index`, or
-  with a person's ignored file in a folder it moves or deletes. A finished run is known by
-  `.noctcore/template.json`, not by the name in `package.json`, because `bun create` puts the name of
-  the new folder there. Init sets that name itself.
+  with a person's ignored file in a folder it moves or deletes, or where it wants to create a file. It
+  looks before the questions, after them, and once more right before the first write.
+- **Finished or not:** a finished run is known by `.noctcore/template.json`, not by the name in
+  `package.json`, because `bun create` puts the name of the new folder there. Init sets that name
+  itself. `.noctcore/init-started` is there from the first write to the last. While it is, init refuses
+  to start and asks to undo that run first.
 - **Interrupted:** Ctrl+C, SIGTERM and SIGHUP stop the running command with everything it started.
   Init then removes the build output in the folders it touched, which `git clean` would keep, and
   prints the undo. On Windows this holds for Ctrl+C. Closing the window or ending the task there gives
