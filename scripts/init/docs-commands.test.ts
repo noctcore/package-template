@@ -42,6 +42,8 @@ const ALL_SHELLS = process.env['REQUIRE_SHELLS'] === '1';
 /** What a block may be. A command under any other name would not be looked at. */
 const LANGUAGES = new Set(['sh', 'md', 'text', 'ts', 'yaml']);
 
+const COMMAND = /^\s*(?:[$>] )?(?:git|gh|bunx?|np[mx])(?:\s|$)/u;
+
 /** The lines of the `sh` blocks of a Markdown file, and every block that is not plain to read. */
 function blocksOf(markdown: string): { commands: readonly string[]; unclear: readonly string[] } {
   const commands: string[] = [];
@@ -54,6 +56,7 @@ function blocksOf(markdown: string): { commands: readonly string[]; unclear: rea
     if (open && line === `${open.indent}\`\`\``) open = undefined;
     else if (open) {
       if (open.language === 'sh' && line.trim() !== '') commands.push(line.trim());
+      if (open.language !== 'sh' && COMMAND.test(line)) unclear.push(line);
     } else if (LANGUAGES.has(language)) open = { indent, language };
     else if (/```|~~~/u.test(line)) unclear.push(line);
   }
@@ -104,6 +107,8 @@ describe('the commands in the guides', () => {
     ['four backticks', '````sh\nrm x\n````'],
     ['a quote', '> ```sh\n> rm x\n> ```'],
     ['no end', '```sh\nrm x'],
+    ['a command in a text block', '```text\ngit push\n```'],
+    ['a command after a prompt', '```text\n  $ npx x\n```'],
   ])('a block with %s is found', (_name, markdown) => {
     expect(blocksOf(markdown).unclear).not.toEqual([]);
   });
