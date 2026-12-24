@@ -2,7 +2,8 @@
  * A claim store inside one process, for tests and single-instance apps.
  *
  * The trap: claims kept in memory are not shared. With two replicas each one
- * hands out its own claim, so use a store backed by a service there.
+ * hands out its own claim, so use a store backed by a service there. A restart
+ * forgets every claim, so keep them short.
  */
 import { assertTtl, type ClaimStore } from './claims.js';
 

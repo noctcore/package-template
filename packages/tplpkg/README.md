@@ -16,6 +16,9 @@ if (await claims.claim('invoice-42', 60_000)) {
 }
 ```
 
+The memory store lives in one process: a restart forgets every claim. Use it for tests and for short
+claims in an app with a single instance.
+
 <!-- tpl:if redis -->
 With more than one replica, keep the claims in Redis (`ioredis` 5.4 or later, below 7):
 
