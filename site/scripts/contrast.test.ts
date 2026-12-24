@@ -6,6 +6,7 @@ import {
   contrast,
   contrastProblems,
   rawColours,
+  rawColoursInConfig,
   rawColoursInMarkup,
   themes,
   tokenSets,
@@ -40,8 +41,11 @@ describe('the token sets', () => {
       );
     });
 
+    const config = readFileSync(join(SRC, '..', 'astro.config.ts'), 'utf8');
+
     expect(styled.length).toBeGreaterThan(6);
     expect(found).toEqual([]);
+    expect(rawColoursInConfig(config)).toEqual([]);
   });
 });
 
@@ -112,6 +116,8 @@ describe('rawColours', () => {
     [':root { --sl-color-text: oklch(0.5 0.1 100); }', 'oklch(0.5 0.1 100)'],
     ['html { --docs-bg: tan; }', 'tan'],
     ['a { color: var(--docs-text, black); }', 'black'],
+    ['a { color: var(--sl-color-orange); }', '--sl-color-orange'],
+    ['a { border: 1px solid var( --sl-color-gray-5 ); }', '--sl-color-gray-5'],
   ])('finds the colour in %s', (css, colour) => {
     expect(rawColours(css).join()).toContain(colour);
   });
@@ -119,6 +125,7 @@ describe('rawColours', () => {
   it('leaves tokens, comments, names and keywords alone', () => {
     const css = [
       ':root { --docs-bg: oklch(0.5 0.1 100); --docs-text: red; }',
+      ':root { --sl-color-text: var(--docs-text); }',
       '/* a { color: red; } */ .red:hover { color: var(--docs-red); }',
       "a { color: currentColor; background: transparent; transition: color 1s; font: 'Tan'; }",
     ].join('\n');
@@ -133,6 +140,28 @@ describe('rawColours', () => {
     '<svg><path fill="red" /></svg>',
   ])('finds the colour in the markup %s', (markup) => {
     expect(rawColoursInMarkup(markup)).toEqual(['red']);
+  });
+});
+
+describe('rawColoursInConfig', () => {
+  it.each([
+    ["{ codeBackground: '#112233' }", '#112233'],
+    ['{ borderColor: "tomato" }', 'tomato'],
+    ['{ borderColor: `rgb(1 2 3 / 50%)` }', 'rgb(1 2 3 / 50%)'],
+    ["{ uiSelectionBackground: 'var(--sl-color-accent)' }", '--sl-color-accent'],
+    ["{ tag: 'style', content: 'a{color:red}' }", 'red'],
+  ])('finds the colour in %s', (source, colour) => {
+    expect(rawColoursInConfig(source)).toEqual([colour]);
+  });
+
+  it('leaves tokens, prose, paths and comments alone', () => {
+    const source = [
+      "// Not 'red'.",
+      "title: 'Red', href: 'https://acme.dev/red/#fade', themes: ['github-light'],",
+      "codeBackground: 'var(--docs-code-bg)', scope: '@acme/red',",
+    ].join('\n');
+
+    expect(rawColoursInConfig(source)).toEqual([]);
   });
 });
 

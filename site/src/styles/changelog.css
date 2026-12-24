@@ -221,8 +221,12 @@
 .cl :not(pre) > code {
   padding: 0.1em 0.3em;
   border-radius: calc(var(--docs-radius) / 2);
-  background: var(--sl-color-bg-inline-code);
+  background: var(--docs-surface);
   font-size: 0.875em;
+}
+
+.cl .starlight-aside :not(pre) > code {
+  background: var(--docs-bg);
 }
 
 /* Wrapped, not scrolled: nothing here makes a scrolling block reachable by keyboard. */
