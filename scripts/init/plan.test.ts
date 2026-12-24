@@ -104,7 +104,7 @@ describe.each(SETS)('%s', (_name, answers) => {
 
   test('no address of the default docs site is left', () => {
     const wrong = generated.filter(
-      ([, content]) => typeof content === 'string' && content.includes('acme-inc.github.io'),
+      ([, content]) => typeof content === 'string' && content.includes('acme-inc.github'),
     );
 
     expect(wrong.map(([path]) => path)).toEqual([]);
@@ -159,7 +159,9 @@ describe('docs', () => {
     const home = 'https://github.com/Acme-Inc/rate-limit';
 
     expect(
-      [...tree.keys()].filter((path) => /^site\/|workflows\/docs|docs-workflow/u.test(path)),
+      [...tree.keys()].filter((path) =>
+        /^(?:site\/|\.github\/workflows\/docs|scripts\/docs-)/u.test(path),
+      ),
     ).toEqual([]);
 
     expect(root['workspaces']).toEqual(['packages/*']);
