@@ -4,10 +4,12 @@
 #   bun run services:up
 #   cp .env.example .env
 #   bun run test:integration
+# The images come from public.ecr.aws, which limits anonymous pulls. When it
+# refuses, set TPLPKG_IMAGE_REGISTRY=mirror.gcr.io for the same images.
 services:
   # tpl:if redis
   redis:
-    image: public.ecr.aws/docker/library/redis:7.4-alpine
+    image: ${TPLPKG_IMAGE_REGISTRY:-public.ecr.aws/docker}/library/redis:7.4-alpine
     ports: ['127.0.0.1:6387:6379']
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
@@ -17,7 +19,7 @@ services:
   # tpl:end
   # tpl:if postgres
   postgres:
-    image: public.ecr.aws/docker/library/postgres:17-alpine
+    image: ${TPLPKG_IMAGE_REGISTRY:-public.ecr.aws/docker}/library/postgres:17-alpine
     environment:
       POSTGRES_USER: test
       POSTGRES_PASSWORD: test
