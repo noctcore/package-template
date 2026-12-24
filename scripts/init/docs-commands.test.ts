@@ -39,14 +39,26 @@ const SHELLS: readonly Shell[] = [
 // The workflow has one job where all of them are installed, and sets this there.
 const ALL_SHELLS = process.env['REQUIRE_SHELLS'] === '1';
 
-/** The lines of the `sh` blocks of a Markdown file. */
-function commandsIn(markdown: string): readonly string[] {
-  return [...markdown.matchAll(/^( *)```sh\n([\s\S]*?)^\1```$/gmu)].flatMap(([, , block = '']) =>
-    block
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line !== ''),
-  );
+/** What a block may be. A command under any other name would not be looked at. */
+const LANGUAGES = new Set(['sh', 'md', 'text', 'ts', 'yaml']);
+
+/** The lines of the `sh` blocks of a Markdown file, and every block that is not plain to read. */
+function blocksOf(markdown: string): { commands: readonly string[]; unclear: readonly string[] } {
+  const commands: string[] = [];
+  const unclear: string[] = [];
+  let open: { indent: string; language: string } | undefined;
+
+  for (const line of markdown.split('\n')) {
+    const [, indent = '', language = ''] = /^( *)```(\w*)$/u.exec(line) ?? [];
+
+    if (open && line === `${open.indent}\`\`\``) open = undefined;
+    else if (open) {
+      if (open.language === 'sh' && line.trim() !== '') commands.push(line.trim());
+    } else if (LANGUAGES.has(language)) open = { indent, language };
+    else if (/```|~~~/u.test(line)) unclear.push(line);
+  }
+
+  return { commands, unclear: open ? [...unclear, 'a block without an end'] : unclear };
 }
 
 /** The words of a command that has nothing but plain words and double quotes in it. */
@@ -59,25 +71,43 @@ const plan = (answers: Partial<Answers>) => planTree(template, { ...ANSWERS, ...
 const FULL = plan({ services: ['redis', 'postgres'], extras: ['testing'] });
 const SMALL = plan({ docs: null });
 
-const guides = (tree: ReadonlyTree) =>
-  [...tree.keys()].filter(
-    (path) =>
-      /^(?:README|CONTRIBUTING|RELEASING|packages\/[^/]+\/README)\.md$/u.test(path) ||
-      /^site\/src\/.*\.mdx?$/u.test(path),
-  );
+const guides = (tree: ReadonlyTree) => [...tree.keys()].filter((path) => /\.mdx?$/u.test(path));
 
-// The README of the template is read before init, the rest is read in the package.
+// Some files are read in the template before init, the rest in the package.
 const TREES: readonly (readonly [string, ReadonlyTree, readonly string[]])[] = [
-  ['the template', template, ['README.md']],
+  ['the template', template, guides(template)],
   ['a package with everything', FULL, guides(FULL)],
   ['a package with nothing extra', SMALL, guides(SMALL)],
 ];
 
 const COMMANDS = TREES.flatMap(([, tree, paths]) =>
-  paths.flatMap((path) => commandsIn(textOf(tree, path))),
+  paths.flatMap((path) => blocksOf(textOf(tree, path)).commands),
 );
 
 describe('the commands in the guides', () => {
+  test.each(TREES)('are all in blocks that say what they are: %s', (_name, tree, paths) => {
+    for (const path of ['README.md', 'CONTRIBUTING.md', 'RELEASING.md', 'SECURITY.md'])
+      expect(paths).toContain(path);
+
+    expect(
+      paths.flatMap((path) =>
+        blocksOf(textOf(tree, path)).unclear.map((line) => `${path}: ${line}`),
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    ['no language', '```\nrm x\n```'],
+    ['tildes', '~~~sh\nrm x\n~~~'],
+    ['a language nobody listed', '```bash\nrm x\n```'],
+    ['more after the language', '```sh title=x\nrm x\n```'],
+    ['four backticks', '````sh\nrm x\n````'],
+    ['a quote', '> ```sh\n> rm x\n> ```'],
+    ['no end', '```sh\nrm x'],
+  ])('a block with %s is found', (_name, markdown) => {
+    expect(blocksOf(markdown).unclear).not.toEqual([]);
+  });
+
   test('are found, one program each, without a comment', () => {
     expect(COMMANDS).toContain('bun run init');
     expect(COMMANDS).toContain('npm publish --access public');
