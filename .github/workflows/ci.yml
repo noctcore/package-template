@@ -53,18 +53,20 @@ jobs:
       # tpl:if redis postgres
       # TPLPKG_REQUIRE_SERVICES makes a missing service a failure, so a skipped
       # suite can never pass for a green one here. The images come from a public
-      # registry that limits anonymous pulls, so they are pulled one at a time,
-      # with three tries.
+      # registry that limits anonymous pulls, so they are pulled one at a time, and
+      # the second and third tries use a mirror of the same images.
       - name: Start the services
         if: runner.os == 'Linux'
         env:
           COMPOSE_PARALLEL_LIMIT: '1'
         run: |
-          for attempt in 1 2 3; do
-            docker compose pull && break
-            if [ "$attempt" = 3 ]; then echo "::error::pulling the images failed three times"; exit 1; fi
+          pulled=
+          for registry in public.ecr.aws/docker mirror.gcr.io mirror.gcr.io; do
+            export TPLPKG_IMAGE_REGISTRY="$registry"
+            docker compose pull && pulled=yes && break
             sleep 15
           done
+          if [ -z "$pulled" ]; then echo "::error::pulling the images failed three times"; exit 1; fi
           bun run services:up
           cp .env.example .env
           echo 'TPLPKG_REQUIRE_SERVICES=1' >> "$GITHUB_ENV"
@@ -109,11 +111,13 @@ jobs:
         env:
           COMPOSE_PARALLEL_LIMIT: '1'
         run: |
-          for attempt in 1 2 3; do
-            docker compose pull && break
-            if [ "$attempt" = 3 ]; then echo "::error::pulling the images failed three times"; exit 1; fi
+          pulled=
+          for registry in public.ecr.aws/docker mirror.gcr.io mirror.gcr.io; do
+            export TPLPKG_IMAGE_REGISTRY="$registry"
+            docker compose pull && pulled=yes && break
             sleep 15
           done
+          if [ -z "$pulled" ]; then echo "::error::pulling the images failed three times"; exit 1; fi
           bun run services:up
           cp .env.example .env
           echo 'TPLPKG_REQUIRE_SERVICES=1' >> "$GITHUB_ENV"
