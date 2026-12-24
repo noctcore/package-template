@@ -271,13 +271,17 @@ function readHeads(gh: Gh, base: string): Heads {
   return heads;
 }
 
-/** The repository itself was read, so a 404 says there is no such branch. */
+/**
+ * The repository itself was read, so a 404 says there is no such branch. A `main` that was
+ * renamed away is answered with the branch it became, so the name in the answer counts.
+ */
 function readMain(gh: Gh, base: string): Read<boolean> {
   const answer = call(gh, 'GET', `${base}/branches/main`);
 
-  return answer.status === 200 || answer.status === 404
-    ? { ok: true, value: answer.status === 200 }
-    : { ok: false, why: answer.why };
+  if (answer.status === 404) return { ok: true, value: false };
+  if (answer.status !== 200) return { ok: false, why: answer.why };
+
+  return { ok: true, value: (answer.body as { name?: string } | undefined)?.name === 'main' };
 }
 
 /** Everything the compare needs, or the reason the repository itself cannot be read. */

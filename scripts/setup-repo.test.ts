@@ -346,13 +346,15 @@ describe('setup-repo, a repository that cannot release', () => {
   const rename = `gh api -X POST repos/${NAME}/branches/old%2Fone/rename -f new_name=main`;
   const choose = `gh api -X PATCH repos/${NAME} -f default_branch=main`;
 
-  for (const [what, status, says, not] of [
-    ['and there is no main', 404, [rename], [choose]],
-    ['and there is a main beside it', 200, [choose], [rename]],
-    ['and nobody can say whether there is a main', 500, [rename, choose], []],
+  for (const [what, answer, says, not] of [
+    ['and there is no main', { status: 404 }, [rename], [choose]],
+    ['and there is a main beside it', ok({ name: 'main' }), [choose], [rename]],
+    // GitHub sends the old name of a renamed branch on to the new one.
+    ['which was main before', ok({ name: 'old/one' }), [rename], [choose]],
+    ['and nobody can say whether there is a main', { status: 500 }, [rename, choose], []],
   ] as const)
     test(`writes nothing when the default branch is another one, ${what}`, () => {
-      const answers = { ...changed(empty(), { default_branch: 'old/one' }), [MAIN]: { status } };
+      const answers = { ...changed(empty(), { default_branch: 'old/one' }), [MAIN]: answer };
       const result = run(answers, ['--apply'], NAME);
 
       expect(result.text).toContain('the default branch is "old/one"');
