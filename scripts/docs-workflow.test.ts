@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'bun:test';
 
 interface Job {
+  needs?: string;
   if?: string;
   strategy?: { matrix?: { include?: { os?: string }[] } };
   steps?: { if?: string; uses?: string; run?: string }[];
@@ -10,10 +11,11 @@ interface Job {
   permissions?: Record<string, string>;
 }
 
-const { on, jobs } = Bun.YAML.parse(
+const { on, permissions, jobs } = Bun.YAML.parse(
   readFileSync(new URL('../.github/workflows/docs.yml', import.meta.url), 'utf8'),
 ) as {
-  on: Record<'push' | 'pull_request', { paths: string[] }>;
+  on: Record<'push' | 'pull_request', { branches?: string[]; paths: string[] }>;
+  permissions: Record<string, string>;
   jobs: Record<string, Job>;
 };
 
@@ -30,7 +32,14 @@ describe('docs.yml builds the site', () => {
       'windows-latest',
     ]);
 
-    expect(build?.steps?.map(({ run }) => run)).toContain('bun run docs:build');
+    // The whole step, so nothing can make it optional.
+    expect(build?.steps).toContainEqual({ run: 'bun run docs:build' });
+  });
+
+  test('and no job or step may fail in silence', () => {
+    const parts = Object.values(jobs).flatMap((job) => [job, ...(job.steps ?? [])]);
+
+    expect(parts.filter((part) => 'continue-on-error' in part)).toEqual([]);
   });
 
   test('for a pull request that changes anything the site is built or checked from', () => {
@@ -63,6 +72,13 @@ describe('docs.yml builds the site', () => {
 
 /** Nothing is published until the owner sets the variable, and never from a pull request. */
 describe('docs.yml deploys only from main and with PAGES_ENABLED', () => {
+  // `pull_request_target` and `workflow_run` would run a fork's change with this repository's rights.
+  test('runs for these events and no others', () => {
+    expect(Object.keys(on).sort()).toEqual(['pull_request', 'push', 'workflow_dispatch']);
+    expect(Object.keys(on.pull_request)).toEqual(['paths']);
+    expect(on.push.branches).toEqual(['main']);
+  });
+
   test('only one step uploads the site, under the same condition as the deploy', () => {
     const uploads = Object.values(jobs)
       .flatMap(({ steps = [] }) => steps)
@@ -83,11 +99,18 @@ describe('docs.yml deploys only from main and with PAGES_ENABLED', () => {
     );
   });
 
-  test('only deploy holds id-token: write', () => {
-    const holders = Object.entries(jobs)
-      .filter(([, job]) => job.permissions?.['id-token'] !== undefined)
-      .map(([name]) => name);
+  test('deploy waits for the build', () => {
+    expect(jobs['deploy']?.needs).toBe('build');
+  });
 
-    expect(holders).toEqual(['deploy']);
+  test('only deploy can write, and only to Pages', () => {
+    expect(permissions).toEqual({ contents: 'read' });
+
+    const own = Object.entries(jobs).map(([name, job]) => [name, job.permissions ?? 'none']);
+
+    expect(Object.fromEntries(own)).toEqual({
+      build: 'none',
+      deploy: { pages: 'write', 'id-token': 'write' },
+    });
   });
 });
