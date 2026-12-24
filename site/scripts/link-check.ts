@@ -216,6 +216,10 @@ const MUST_BE_THE_SITE: readonly (readonly [file: RegExp, link: RegExp])[] = [
 
 const NAMES_THE_SITE = /^(?:the )?(?:docs|docs site|changelog page)$/iu;
 
+function textBetweenTags(html: string): string {
+  return [...`>${html}`.matchAll(/>([^<>]*)/gu)].map(([, text = '']) => text).join('');
+}
+
 /** The links of a Markdown file, as `[text](url)` or `<a href="url">text</a>`, with their text. */
 function markdownLinks(text: string): { url: string; label: string }[] {
   const links = [...text.matchAll(/\[([^[\]]*)\]\(<?([^\s()<>]+)/gu)];
@@ -223,7 +227,7 @@ function markdownLinks(text: string): { url: string; label: string }[] {
 
   return [
     ...links.map(([, label = '', url = '']) => ({ url, label: label.replace(/[*_`]/gu, '') })),
-    ...anchors.map(([, url = '', body = '']) => ({ url, label: body.replace(/<[^>]*>/gu, '') })),
+    ...anchors.map(([, url = '', body = '']) => ({ url, label: textBetweenTags(body) })),
   ];
 }
 
