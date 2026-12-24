@@ -1,7 +1,7 @@
 /**
  * Holds the colour tokens to WCAG AA: 4.5:1 for text, 3:1 for what a control needs to be seen
- * and used. It runs on every token set in both themes, and it fails on a colour nobody listed
- * here, so a new token cannot go unchecked.
+ * and used. It runs on every token set in both themes, and it fails on a token nobody listed
+ * here and on a colour written anywhere but in a token, so no colour can go unchecked.
  *
  *   bun scripts/contrast.ts
  */
@@ -42,15 +42,24 @@ export const PAIRINGS: readonly Pairing[] = [
     colours: ['caution', 'strong', 'text', 'muted', 'accent', 'accent-hover'],
     grounds: ['caution-bg'],
   },
-  // Filled controls: the skip link and the primary button.
-  { min: TEXT, colours: ['bg'], grounds: ['accent', 'strong'] },
+  // Filled controls: the skip link, and the menu button of a phone, closed and open at night.
+  { min: TEXT, colours: ['bg'], grounds: ['accent', 'strong', 'text'] },
+  // The same button open by day. Starlight fills it with the grey that is the line colour here.
+  { min: TEXT, colours: ['strong'], grounds: ['line'] },
   // Borders of controls, and the focus ring wherever it can appear.
   { min: CONTROL, colours: ['control'], grounds: ['bg', 'surface', 'code-bg'] },
   { min: CONTROL, colours: ['accent'], grounds: ['bg', 'surface', 'selected', 'caution-bg'] },
 ];
 
-/** Only separates one thing from another, which WCAG 1.4.11 leaves free. */
-const DECORATIVE = ['line'];
+/** The tokens that are no colour. Every other token has to be in a pairing. */
+const NOT_COLOURS = ['font', 'font-mono', 'heading-weight', 'heading-tracking', 'radius'];
+
+const TOKEN_BLOCK = /(:root[^{]*)\{([^}]*)\}/gu;
+const TOKEN = /--docs-([\w-]+):\s*([^;]+);/gu;
+
+function withoutComments(css: string): string {
+  return css.replace(/\/\*[\s\S]*?\*\//gu, '');
+}
 
 /** The `--docs-*` tokens of the stylesheets in cascade order, for each theme. */
 export function themes(sheets: readonly string[]): { dark: Tokens; light: Tokens } {
@@ -58,12 +67,10 @@ export function themes(sheets: readonly string[]): { dark: Tokens; light: Tokens
   const day = new Map<string, string>();
 
   for (const sheet of sheets) {
-    const css = sheet.replace(/\/\*[\s\S]*?\*\//gu, '');
-
-    for (const [, selector = '', body = ''] of css.matchAll(/(:root[^{]*)\{([^}]*)\}/gu)) {
+    for (const [, selector = '', body = ''] of withoutComments(sheet).matchAll(TOKEN_BLOCK)) {
       const theme = selector.includes("[data-theme='light']") ? day : dark;
 
-      for (const [, name = '', value = ''] of body.matchAll(/--docs-([\w-]+):\s*([^;]+);/gu)) {
+      for (const [, name = '', value = ''] of body.matchAll(TOKEN)) {
         theme.set(name, value.trim());
       }
     }
@@ -149,17 +156,58 @@ export function measure(tokenSet: TokenSet): Measured[] {
 /** What is wrong with one token set in one theme, one line each. */
 export function contrastProblems(tokenSet: TokenSet): string[] {
   const { name: title, tokens } = tokenSet;
-  const known = new Set([...PAIRINGS.flatMap((p) => [...p.colours, ...p.grounds]), ...DECORATIVE]);
+  const known = new Set([...PAIRINGS.flatMap((p) => [...p.colours, ...p.grounds]), ...NOT_COLOURS]);
 
-  const unlisted = [...tokens]
-    .filter(([name, value]) => /^(?:oklch\(|#)/u.test(value) && !known.has(name))
-    .map(([name]) => `${title}: --docs-${name} is in no pairing of contrast.ts`);
+  const unlisted = [...tokens.keys()]
+    .filter((name) => !known.has(name))
+    .map((name) => `${title}: --docs-${name} is in no pairing of contrast.ts`);
 
   const weak = measure(tokenSet)
     .filter(({ ratio, min }) => ratio < min)
     .map(({ pair, ratio, min }) => `${title}: ${pair} is ${ratio.toFixed(2)}:1, needs ${min}:1`);
 
   return [...unlisted, ...weak];
+}
+
+const COLOUR_FUNCTION =
+  /(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark|device-cmyk)\(/iu;
+
+/** These two add no colour of their own. */
+const NO_COLOUR = new Set(['transparent', 'currentcolor']);
+
+function coloursIn(value: string): string[] {
+  const plain = value.replace(/var\(\s*--[\w-]+|url\([^)]*\)|"[^"]*"|'[^']*'/gu, ' ');
+
+  const words = [...plain.matchAll(/#[\da-f]{3,8}\b|(?<![\w-])[a-z]+(?![\w(-])/giu)]
+    .map(([word]) => word.toLowerCase())
+    .filter((word) => !NO_COLOUR.has(word) && Bun.color(word, 'css') !== null);
+
+  return COLOUR_FUNCTION.test(plain) ? [plain.trim(), ...words] : words;
+}
+
+/** Colours in a stylesheet that are not the value of a `--docs-*` token in a `:root` block. */
+export function rawColours(css: string): string[] {
+  const rest = withoutComments(css).replace(TOKEN_BLOCK, (block) => block.replace(TOKEN, ''));
+
+  return [...rest.matchAll(/[\w-]+\s*:\s*([^;{}]+)(?=[;}])/gu)].flatMap(([, value = '']) =>
+    coloursIn(value),
+  );
+}
+
+/** The same for an Astro or MDX file: its style blocks, style attributes and SVG paints. */
+export function rawColoursInMarkup(source: string): string[] {
+  const blocks = [...source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gu)];
+
+  const styles = [...source.matchAll(/\bstyle=(?:"([^"]*)"|'([^']*)'|\{+([^}]*)\})/gu)].map(
+    ([, double = '', single = '', object = '']) =>
+      `x{${double}${single}${object.replace(/["'`]/gu, '').replaceAll(',', ';')};}`,
+  );
+
+  const paints = [
+    ...source.matchAll(/\b(?:fill|stroke|color|stop-color|bgcolor)=["']([^"']*)["']/giu),
+  ].map(([, value = '']) => `x{x:${value};}`);
+
+  return [...blocks.map(([, css = '']) => css), ...styles, ...paints].flatMap(rawColours);
 }
 
 /**
@@ -213,10 +261,10 @@ export function tokenSets(): TokenSet[] {
 }
 
 if (import.meta.main) {
-  for (const tokenSet of tokenSets()) {
-    console.log(`\n${tokenSet.name}`);
+  for (const set of tokenSets()) {
+    console.log(`\n${set.name}`);
 
-    for (const { pair, ratio, min } of measure(tokenSet)) {
+    for (const { pair, ratio, min } of measure(set)) {
       console.log(`  ${ratio.toFixed(2).padStart(5)}:1  (needs ${min}:1)  ${pair}`);
     }
   }

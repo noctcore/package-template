@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { contrast, contrastProblems, themes, tokenSets, type TokenSet } from './contrast';
+import {
+  codeContrastProblems,
+  contrast,
+  contrastProblems,
+  rawColours,
+  rawColoursInMarkup,
+  themes,
+  tokenSets,
+  type TokenSet,
+} from './contrast';
 
-const STYLES = join(import.meta.dir, '..', 'src', 'styles');
+const SRC = join(import.meta.dir, '..', 'src');
 
 describe('the token sets', () => {
   for (const tokenSet of tokenSets()) {
@@ -20,11 +29,19 @@ describe('the token sets', () => {
   });
 
   it('is the only place with a colour', () => {
-    for (const file of readdirSync(STYLES).filter((name) => !name.startsWith('tokens'))) {
-      const css = readFileSync(join(STYLES, file), 'utf8').replace(/\/\*[\s\S]*?\*\//gu, '');
+    const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' });
+    const styled = files.filter((file) => /\.(?:css|astro|mdx)$/u.test(file));
 
-      expect(css).not.toMatch(/:[^;{}]*(?:#[0-9a-f]{3}|\b(?:rgba?|hsla?|oklch|oklab|color-mix)\()/iu);
-    }
+    const found = styled.flatMap((file) => {
+      const text = readFileSync(join(SRC, file), 'utf8');
+
+      return (file.endsWith('.css') ? rawColours(text) : rawColoursInMarkup(text)).map(
+        (colour) => `${file}: ${colour}`,
+      );
+    });
+
+    expect(styled.length).toBeGreaterThan(6);
+    expect(found).toEqual([]);
   });
 });
 
@@ -66,9 +83,76 @@ describe('contrastProblems', () => {
     );
   });
 
-  it('reports a colour that is in no pairing', () => {
-    expect(contrastProblems(change('danger', '#ff0000'))).toEqual([
-      'x: --docs-danger is in no pairing of contrast.ts',
+  it.each(['#ff0000', 'rgb(255 0 0)', 'red', 'var(--other)'])(
+    'reports the token %s that is in no pairing',
+    (value) => {
+      expect(contrastProblems(change('danger', value))).toEqual([
+        'x: --docs-danger is in no pairing of contrast.ts',
+      ]);
+    },
+  );
+
+  it('checks the open menu button of a phone in both themes', () => {
+    const [, day] = tokenSets();
+    const grey = '#555555';
+    const byDay = { name: 'day', tokens: new Map([...(day?.tokens ?? []), ['line', grey]]) };
+
+    expect(contrastProblems(change('text', grey)).join()).toContain('x: bg on text is');
+    expect(contrastProblems(byDay).join()).toContain('day: strong on line is');
+  });
+});
+
+describe('rawColours', () => {
+  it.each([
+    ['a { color: red; }', 'red'],
+    ['a { border: 1px solid #ABC }', '#abc'],
+    ['a { background: rgb(1 2 3 / 50%); }', 'rgb(1 2 3 / 50%)'],
+    ['a { background: color-mix(in oklab, var(--a), var(--b)); }', 'color-mix'],
+    ['@media print { a { color: CanvasText; } }', 'canvastext'],
+    [':root { --sl-color-text: oklch(0.5 0.1 100); }', 'oklch(0.5 0.1 100)'],
+    ['html { --docs-bg: tan; }', 'tan'],
+    ['a { color: var(--docs-text, black); }', 'black'],
+  ])('finds the colour in %s', (css, colour) => {
+    expect(rawColours(css).join()).toContain(colour);
+  });
+
+  it('leaves tokens, comments, names and keywords alone', () => {
+    const css = [
+      ':root { --docs-bg: oklch(0.5 0.1 100); --docs-text: red; }',
+      '/* a { color: red; } */ .red:hover { color: var(--docs-red); }',
+      "a { color: currentColor; background: transparent; transition: color 1s; font: 'Tan'; }",
+    ].join('\n');
+
+    expect(rawColours(css)).toEqual([]);
+  });
+
+  it.each([
+    '<style>a { color: red; }</style>',
+    '<p style="color: red">x</p>',
+    "<p style={{ color: 'red' }}>x</p>",
+    '<svg><path fill="red" /></svg>',
+  ])('finds the colour in the markup %s', (markup) => {
+    expect(rawColoursInMarkup(markup)).toEqual(['red']);
+  });
+});
+
+describe('codeContrastProblems', () => {
+  const sets = tokenSets().slice(0, 2);
+  const code = (dark: string, light: string) => `<span style="--0:${dark};--1:${light}">x</span>`;
+
+  it('passes colours that are readable in both themes', () => {
+    expect(codeContrastProblems(code('#ffffff', '#000000'), sets)).toEqual([]);
+  });
+
+  it('holds each colour to the theme it is used in', () => {
+    expect(codeContrastProblems(code('#333333', '#dddddd'), sets).join('\n')).toMatch(
+      /^neutral dark: code colour #333333 is .*\nneutral light: code colour #dddddd is /u,
+    );
+  });
+
+  it('fails when the pages hold no highlighted code', () => {
+    expect(codeContrastProblems('<p>none</p>', sets)).toEqual([
+      'no highlighted code found in the built pages',
     ]);
   });
 });

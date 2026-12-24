@@ -3,7 +3,8 @@
  * green, so this checks the emitted HTML:
  *
  * - every link to the site resolves, on its pages and in the files of the repository
- *   (link-check.ts);
+ *   (link-check.ts), and none of those files still names an earlier address of the site;
+ * - every page's canonical address is the one it is served at;
  * - the changelog page has an anchor for every released version (changelog-checks.ts);
  * - every colour of the highlighted code is readable on the code ground (contrast.ts).
  *
@@ -14,7 +15,15 @@ import { join, relative, sep } from 'node:path';
 import { DOCS_URL } from '../docs-url';
 import { changelogProblems, REPO } from './changelog-checks';
 import { codeContrastProblems, tokenSets } from './contrast';
-import { checkSite, siteLinks, type OutsideLink, type Page } from './link-check';
+import {
+  addressProblems,
+  canonicalProblems,
+  checkSite,
+  siteLinks,
+  type OutsideLink,
+  type Page,
+  type RepositoryFile,
+} from './link-check';
 
 const { origin, base } = DOCS_URL;
 const DIST = join(REPO, 'site', 'dist');
@@ -43,25 +52,25 @@ function emitted(pathname: string): boolean {
 }
 
 /**
- * Links to the site in the repository's other files, and the `Docs:` paths of the changesets.
- * `site/` itself is left out: its pages are checked as built, and its tests hold made-up links.
+ * The repository's other files. `site/` itself is left out: its pages are checked as built, and
+ * its tests hold made-up links.
  */
-function repositoryLinks(): OutsideLink[] {
+function repositoryFiles(): RepositoryFile[] {
   return walk(REPO)
-    .filter((file) => CAN_LINK.test(file))
-    .flatMap((file) => {
-      const from = slashed(REPO, file);
+    .filter((file) => CAN_LINK.test(file) && !slashed(REPO, file).startsWith('site/'))
+    .map((file) => ({ path: slashed(REPO, file), text: readFileSync(file, 'utf8') }));
+}
 
-      if (from.startsWith('site/')) return [];
+/** Links to the site in those files, and the `Docs:` paths of the changesets. */
+function repositoryLinks(files: readonly RepositoryFile[]): OutsideLink[] {
+  return files.flatMap(({ path: from, text }) => {
+    const docs = from.startsWith('.changeset/') ? [...text.matchAll(/^Docs: (\/\S*\/)$/gmu)] : [];
 
-      const text = readFileSync(file, 'utf8');
-      const docs = from.startsWith('.changeset/') ? [...text.matchAll(/^Docs: (\/\S*\/)$/gmu)] : [];
-
-      return [
-        ...siteLinks(text, DOCS_URL),
-        ...docs.map(([, path = '']) => `${origin}${base}${path}`),
-      ].map((url) => ({ from, url }));
-    });
+    return [
+      ...siteLinks(text, DOCS_URL),
+      ...docs.map(([, path = '']) => `${origin}${base}${path}`),
+    ].map((url) => ({ from, url }));
+  });
 }
 
 if (!existsSync(join(DIST, 'index.html'))) {
@@ -76,18 +85,23 @@ const pages: Page[] = walk(DIST)
     html: readFileSync(file, 'utf8'),
   }));
 
-const links = repositoryLinks();
+const files = repositoryFiles();
+const links = repositoryLinks(files);
 const { failures, checked } = checkSite(pages, { origin, base, exists: emitted, links });
 const changelog = pages.find(({ path }) => path === `${base}/changelog/`);
 
 failures.push(
+  ...addressProblems(files, DOCS_URL),
+  ...canonicalProblems(pages, DOCS_URL),
   ...(changelog ? changelogProblems(changelog.html) : ['the page was not emitted']).map(
     (problem) => `changelog: ${problem}`,
   ),
   ...codeContrastProblems(pages.map(({ html }) => html).join('\n'), tokenSets()),
 );
 
-console.log(`check-build: ${pages.length} pages, ${checked} links, ${links.length} from the repository`);
+console.log(
+  `check-build: ${pages.length} pages, ${checked} links, ${links.length} from the repository`,
+);
 
 if (failures.length > 0) {
   const unique = [...new Set(failures)];
