@@ -24,7 +24,8 @@ The workflow does nothing until you finish these. The order matters.
 1. Create the `release` environment (Settings, Environments): yourself as required reviewer,
    deployment branches limited to `main`. A job that names an environment that does not exist makes
    GitHub create it with no protection, so the `plan` job refuses to go on to `publish` when the
-   environment is missing or has no required reviewer. It does not check the branch limit.
+   environment is missing, has no required reviewer or accepts every branch. It does not check
+   which branches or tags the limit names, so make sure that is `main` alone.
 2. Allow GitHub Actions to create pull requests (Settings, Actions, General).
 3. Create the labels the workflows, issue forms and Dependabot use, if they do not exist:
    `release`, `dependencies`, `ci`, `bug`, `enhancement`, `documentation`, `area: testing`,

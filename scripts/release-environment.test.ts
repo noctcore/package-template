@@ -36,9 +36,11 @@ async function check(
   return { status, output: lines.join('\n'), asked };
 }
 
+const gated = { protection_rules: [reviewers], deployment_branch_policy: { any: true } };
+
 describe('the release environment check', () => {
-  test('passes an environment with a required reviewer, asked with the token', async () => {
-    const result = await check({ status: 200, body: { protection_rules: [reviewers] } });
+  test('passes a reviewed environment with a branch limit, asked with the token', async () => {
+    const result = await check({ status: 200, body: gated });
 
     expect(result.status).toBe(0);
 
@@ -47,39 +49,56 @@ describe('the release environment check', () => {
     ]);
   });
 
-  const refused: readonly (readonly [string, Answer | 'unreachable', string])[] = [
-    ['a missing environment', { status: 404 }, 'there is no `release` environment'],
+  const create = 'create `release` with a required reviewer';
+  const permission = 'has `actions: read`';
+  const retry = 'Re-run this run';
+
+  const refused: readonly (readonly [string, Answer | 'unreachable', string, string])[] = [
+    ['a missing environment', { status: 404 }, 'there is no `release` environment', create],
     [
       'no reviewer rule',
-      { status: 200, body: { protection_rules: [{ type: 'branch_policy' }] } },
+      { status: 200, body: { ...gated, protection_rules: [{ type: 'branch_policy' }] } },
       'has no required reviewer',
+      create,
     ],
     [
       'a reviewer rule with nobody in it',
       {
         status: 200,
-        body: { protection_rules: [{ type: 'required_reviewers', reviewers: [] }] },
+        body: { ...gated, protection_rules: [{ type: 'required_reviewers', reviewers: [] }] },
       },
       'has no required reviewer',
+      create,
     ],
-    ['no rules at all', { status: 200, body: {} }, 'has no required reviewer'],
-    ['a refused read', { status: 403 }, 'GitHub answered 403'],
-    ['an API error', { status: 500 }, 'GitHub answered 500'],
-    ['an API that cannot be reached', 'unreachable', 'could not be read'],
+    ['no rules at all', { status: 200, body: {} }, 'has no required reviewer', create],
+    [
+      'an environment every branch may use',
+      { status: 200, body: { ...gated, deployment_branch_policy: null } },
+      'accepts every branch',
+      'selected ones and add main',
+    ],
+    ['a token that is not accepted', { status: 401 }, 'GitHub answered 401', permission],
+    ['a refused read', { status: 403 }, 'GitHub answered 403', permission],
+    ['an API error', { status: 500 }, 'GitHub answered 500', retry],
+    ['an unavailable API', { status: 503 }, 'GitHub answered 503', retry],
+    ['an API that cannot be reached', 'unreachable', 'could not be read', retry],
   ];
 
-  for (const [what, answer, message] of refused)
-    test(`fails closed on ${what} and says what to do`, async () => {
+  for (const [what, answer, message, advice] of refused)
+    test(`fails closed on ${what} and says what to do about it`, async () => {
       const result = await check(answer);
 
       expect(result.status).toBe(1);
       expect(result.output).toStartWith('::error::Not publishing:');
       expect(result.output).toContain(message);
-      expect(result.output).toContain('Settings, Environments');
+      expect(result.output).toContain(advice);
+
+      for (const other of [create, permission, retry].filter((text) => text !== advice))
+        expect(result.output).not.toContain(other);
     });
 
   test('fails without a repository to ask about', async () => {
-    const result = await check({ status: 200, body: { protection_rules: [reviewers] } }, '');
+    const result = await check({ status: 200, body: gated }, '');
 
     expect(result.status).toBe(1);
     expect(result.asked).toEqual([]);
