@@ -12,7 +12,11 @@ import { workspacePackages } from '../scripts/package-tarballs';
 
 const ENTRIES = fileURLToPath(new URL('./.astro/typedoc/', import.meta.url));
 
-/** Writes the entry files and returns their paths. */
+function slashed(path: string): string {
+  return path.split(sep).join('/');
+}
+
+/** Writes the entry files and returns their paths, with `/` on Windows too: TypeDoc reads globs. */
 export function writeApiEntries(): string[] {
   const packages = workspacePackages();
 
@@ -26,13 +30,13 @@ export function writeApiEntries(): string[] {
 
     const source = join(pkg.dir, 'src', basename(entry.esm, '.js'));
     const file = join(ENTRIES, `${entry.pkg}.${entry.name}.ts`);
-    const specifier = relative(ENTRIES, source).split(sep).join('/');
+    const specifier = slashed(relative(ENTRIES, source));
 
     writeFileSync(
       file,
       `/** @module ${entry.npmName}${entry.key.slice(1)} */\nexport * from '${specifier}';\n`,
     );
 
-    return file;
+    return slashed(file);
   });
 }
