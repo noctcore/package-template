@@ -9,6 +9,9 @@ export interface ClaimStore {
   /**
    * Claims `key` for `ttlMs` milliseconds. Resolves to `true` for the one
    * caller that got it, and to `false` for everyone else until it expires.
+   *
+   * A claim lasts only as long as the store keeps it: one that loses its data
+   * hands the key out again, so work that must not repeat needs its own guard.
    */
   claim(key: string, ttlMs: number): Promise<boolean>;
 }
