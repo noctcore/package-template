@@ -126,37 +126,64 @@ describe('addressProblems', () => {
     { path: 'CHANGELOG.md', text: `[docs site](${site}changelog/), [docs](${site}learn/traps/)` },
   ];
 
+  const WHY =
+    'Its text or its last part reads like a link to this site. If it is right and leads to ' +
+    'another project, add its address to site/other-sites.ts';
+
   it('passes the present address', () => {
-    expect(addressProblems(files(present), SITE, PAGES)).toEqual([]);
+    expect(addressProblems(files(present), SITE, PAGES, [])).toEqual([]);
   });
 
   it('reports every link to an earlier address', () => {
-    expect(addressProblems(files(old), SITE, PAGES)).toEqual([
+    expect(addressProblems(files(old), SITE, PAGES, [])).toEqual([
       `packages/limits/package.json: "${old}" is not under ${present}`,
       `packages/limits/tests/traps/TRAPS.md: "${old}learn/traps/" is not under ${present}`,
       `packages/limits/tests/traps/T01-a.test.ts: "${old}learn/traps/#t1" is not under ${present}`,
-      `CHANGELOG.md: "${old}changelog/" is not under ${present}`,
-      `CHANGELOG.md: "${old}learn/traps/" is not under ${present}`,
+      `CHANGELOG.md: "${old}changelog/" is not under ${present}. ${WHY}`,
+      `CHANGELOG.md: "${old}learn/traps/" is not under ${present}. ${WHY}`,
     ]);
   });
 
   it.each([
     `[docs](${old})`,
     `[**The docs**](${old})`,
+    `[documentation](${old})`,
     `<a class="x" href="${old}"><strong>Docs</strong></a>`,
     `[the first trap](${old}learn/traps/#t1)`,
     `[trap]: ${old}learn/traps`,
     `See ${old}changelog/.`,
   ])('reports %s in any Markdown file', (text) => {
     for (const path of ['template/README.md', 'packages/limits/tests/traps/TRAPS.md']) {
-      expect(addressProblems([{ path, text }], SITE, PAGES).join()).toContain(
+      expect(addressProblems([{ path, text }], SITE, PAGES, []).join()).toContain(
         `${path}: "https://acme.github.io/limits/`,
       );
 
-      expect(addressProblems([{ path, text: text.replaceAll(old, present) }], SITE, PAGES)).toEqual(
-        [],
-      );
+      expect(
+        addressProblems([{ path, text: text.replaceAll(old, present) }], SITE, PAGES, []),
+      ).toEqual([]);
     }
+  });
+
+  it.each([
+    ['See https://docs.example.com/changelog/.', 'https://docs.example.com/changelog/'],
+    ['[docs](https://redis.io/docs/)', 'https://redis.io/docs/'],
+    ['[a trap](https://acme.dev/other/learn/traps/#t1)', 'https://acme.dev/other/'],
+  ])('allows %s once its address is listed', (text, address) => {
+    const file = [{ path: 'README.md', text }];
+
+    expect(addressProblems(file, SITE, PAGES, [])).toEqual([
+      expect.stringContaining(WHY) as string,
+    ]);
+
+    expect(addressProblems(file, SITE, PAGES, [address])).toEqual([]);
+    expect(addressProblems(file, SITE, PAGES, [address.replace(/\/$/u, '')])).toEqual([]);
+
+    // Only that address, and not one that merely starts with the same letters.
+    expect(addressProblems(file, SITE, PAGES, [address.slice(0, -2)])).toHaveLength(1);
+  });
+
+  it('never excuses a link that has to be the site', () => {
+    expect(addressProblems(files(old).slice(0, 3), SITE, PAGES, [old])).toHaveLength(3);
   });
 
   it('leaves other files and other links alone', () => {
@@ -168,7 +195,7 @@ describe('addressProblems', () => {
       { path: 'docs/a.md', text: 'The docs are at `https://acme.dev/limits`.' },
     ];
 
-    expect(addressProblems(other, SITE, PAGES)).toEqual([]);
+    expect(addressProblems(other, SITE, PAGES, [])).toEqual([]);
   });
 });
 

@@ -15,6 +15,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { DOCS_URL } from '../docs-url';
+import { OTHER_SITES } from '../other-sites';
 import { changelogProblems, REPO } from './changelog-checks';
 import { codeContrastProblems, tokenSets } from './contrast';
 import {
@@ -97,6 +98,7 @@ failures.push(
     files,
     DOCS_URL,
     pages.map(({ path }) => path),
+    OTHER_SITES,
   ),
   ...canonicalProblems(pages, DOCS_URL),
   ...(changelog ? changelogProblems(changelog.html) : ['the page was not emitted']).map(

@@ -214,7 +214,7 @@ const MUST_BE_THE_SITE: readonly (readonly [file: RegExp, link: RegExp])[] = [
   [/\/tests\/traps\/T\d+[^/]*\.test\.ts$/u, /^\/\/ Learn: (.*)$/gmu],
 ];
 
-const NAMES_THE_SITE = /^(?:the )?(?:docs|docs site|changelog page)$/iu;
+const NAMES_THE_SITE = /^(?:the )?(?:docs|docs site|documentation|changelog page)$/iu;
 
 function textBetweenTags(html: string): string {
   return [...`>${html}`.matchAll(/>([^<>]*)/gu)].map(([, text = '']) => text).join('');
@@ -255,15 +255,30 @@ function meantForTheSite(text: string, pages: readonly string[]): string[] {
   return [...named.map(({ url }) => url), ...addresses.filter((url) => endsLikeAPage(url, pages))];
 }
 
+/** Whether `url` is one of the addresses `allowed` lists, or lies below one. */
+function isListed(url: string, allowed: readonly string[]): boolean {
+  const address = url.replace(/[?#].*$/u, '').replace(/\/$/u, '');
+
+  return allowed
+    .map((entry) => entry.replace(/\/$/u, ''))
+    .some((entry) => address === entry || address.startsWith(`${entry}/`));
+}
+
+const HOW_TO_ALLOW =
+  'Its text or its last part reads like a link to this site. If it is right and leads to another ' +
+  'project, add its address to site/other-sites.ts';
+
 /**
  * Links that still point at an earlier address of the site. `siteLinks` finds only links under
  * the present one, so after a move the old ones would pass as links to somebody else's site.
- * `pagePaths` are the paths of the site's pages, with the base.
+ * `pagePaths` are the paths of the site's pages, with the base. `otherSites` are the addresses a
+ * Markdown file may link to although they look like the site.
  */
 export function addressProblems(
   files: readonly RepositoryFile[],
   docs: DocsUrl,
   pagePaths: readonly string[],
+  otherSites: readonly string[],
 ): string[] {
   const site = `${docs.origin}${docs.base}/`;
 
@@ -277,11 +292,19 @@ export function addressProblems(
       [...text.matchAll(link)].map(([, url = '']) => url),
     );
 
-    const urls = new Set([...fixed, ...(path.endsWith('.md') ? meantForTheSite(text, pages) : [])]);
+    const meant = path.endsWith('.md') ? meantForTheSite(text, pages) : [];
+    const elsewhere = (url: string) => url !== site.slice(0, -1) && !url.startsWith(site);
+    const problem = (url: string) => `${path}: "${url}" is not under ${site}`;
+    const wrong = new Set(fixed.filter(elsewhere));
 
-    return [...urls]
-      .filter((url) => url !== site.slice(0, -1) && !url.startsWith(site))
-      .map((url) => `${path}: "${url}" is not under ${site}`);
+    const unlisted = new Set(
+      meant.filter((url) => elsewhere(url) && !wrong.has(url) && !isListed(url, otherSites)),
+    );
+
+    return [
+      ...[...wrong].map(problem),
+      ...[...unlisted].map((url) => `${problem(url)}. ${HOW_TO_ALLOW}`),
+    ];
   });
 }
 
