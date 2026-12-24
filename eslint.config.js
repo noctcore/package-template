@@ -1,6 +1,8 @@
-// Lints the package sources, their tests, the repo scripts and the TypeScript of the docs site.
-// The site's .astro files are left out: they need a parser of their own (eslint-plugin-astro).
-// `bun run typecheck` writes the types that site/src/content.config.ts is linted with.
+// Lints the package sources, their tests and the repo scripts.
+// tpl:if docs
+// The TypeScript of the docs site too, but not its .astro files: they need a parser of their own
+// (eslint-plugin-astro).
+// tpl:end
 //
 // - typescript-eslint's type-checked rules, so a promise nobody awaits
 //   fails lint instead of failing silently in production. Type information comes from
@@ -56,7 +58,14 @@ const padding = [
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/node_modules/**', '**/*.d.ts', 'site/.astro/**'],
+    ignores: [
+      '**/dist/**',
+      '**/node_modules/**',
+      '**/*.d.ts',
+      // tpl:if docs
+      'site/.astro/**',
+      // tpl:end
+    ],
   },
   {
     linterOptions: { reportUnusedDisableDirectives: 'error' },
@@ -122,7 +131,12 @@ export default tseslint.config(
   {
     // Command-line scripts print for a person reading a terminal, not for a
     // log pipeline, so a sentence with the value in it is the right output.
-    files: ['scripts/**/*.ts', 'site/scripts/**/*.ts'],
+    files: [
+      'scripts/**/*.ts',
+      // tpl:if docs
+      'site/scripts/**/*.ts',
+      // tpl:end
+    ],
     rules: { 'noctcore-observability/structured-log-arguments': 'off' },
   },
   {
