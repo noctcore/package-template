@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import { splitDocsUrl } from '../docs-url';
 import {
+  addressProblems,
+  canonicalProblems,
   checkSite,
   collectIds,
   decodeEntities,
@@ -41,6 +43,7 @@ describe('scanStartTags', () => {
     const [tag] = scanStartTags(`<a href="/limits/x/" data-a='1' id=top hidden>`);
 
     expect(tag?.name).toBe('a');
+
     expect(Object.fromEntries(tag?.attributes ?? [])).toEqual({
       href: '/limits/x/',
       'data-a': '1',
@@ -71,6 +74,7 @@ describe('scanStartTags', () => {
 
   it('decodes entities in attribute values', () => {
     expect(decodeEntities('a&amp;b&#39;c&#x22;')).toBe('a&b\'c"');
+
     expect(scanStartTags('<a href="/limits/?a=1&amp;b=2">')[0]?.attributes.get('href')).toBe(
       '/limits/?a=1&b=2',
     );
@@ -103,6 +107,69 @@ describe('siteLinks', () => {
       'https://acme.dev/limits/',
       'https://acme.dev/limits/',
       'https://acme.dev/limits',
+    ]);
+  });
+});
+
+describe('addressProblems', () => {
+  const present = 'https://acme.dev/limits/';
+  const old = 'https://acme.github.io/limits/';
+
+  const files = (site: string) => [
+    { path: 'packages/limits/package.json', text: `{\n  "homepage": "${site}"\n}` },
+    { path: 'packages/limits/tests/traps/TRAPS.md', text: `under <${site}learn/traps/>.` },
+    {
+      path: 'packages/limits/tests/traps/T01-a.test.ts',
+      text: `// T1: a\n// Stopped by: b\n// Learn: ${site}learn/traps/#t1\n`,
+    },
+    { path: 'CHANGELOG.md', text: `[docs site](${site}changelog/), [docs](${site}learn/traps/)` },
+  ];
+
+  it('passes the present address', () => {
+    expect(addressProblems(files(present), SITE)).toEqual([]);
+  });
+
+  it('reports every link to an earlier address', () => {
+    expect(addressProblems(files(old), SITE)).toEqual([
+      `packages/limits/package.json: "${old}" is not under ${present}`,
+      `packages/limits/tests/traps/TRAPS.md: "${old}learn/traps/" is not under ${present}`,
+      `packages/limits/tests/traps/T01-a.test.ts: "${old}learn/traps/#t1" is not under ${present}`,
+      `CHANGELOG.md: "${old}changelog/" is not under ${present}`,
+      `CHANGELOG.md: "${old}learn/traps/" is not under ${present}`,
+    ]);
+  });
+
+  it('leaves other files and other links alone', () => {
+    const other = [
+      { path: 'README.md', text: `[docs](${old})` },
+      { path: 'CHANGELOG.md', text: '[#4](https://github.com/acme/limits/pull/4)' },
+    ];
+
+    expect(addressProblems(other, SITE)).toEqual([]);
+  });
+});
+
+describe('canonicalProblems', () => {
+  const page = (path: string, href: string): Page => ({
+    path,
+    html: `<link rel="canonical" href="${href}">`,
+  });
+
+  it('passes pages that name the address they are served at', () => {
+    const pages = [
+      page('/limits/a/', 'https://acme.dev/limits/a/'),
+      page('/limits/404.html', 'https://acme.dev/limits/404/'),
+    ];
+
+    expect(canonicalProblems(pages, SITE)).toEqual([]);
+  });
+
+  it('reports another origin and a missing address', () => {
+    const pages = [page('/limits/a/', 'https://old.dev/limits/a/'), { path: '/limits/', html: '' }];
+
+    expect(canonicalProblems(pages, SITE)).toEqual([
+      '/limits/a/: the canonical address is https://old.dev/limits/a/, expected https://acme.dev/limits/a/',
+      '/limits/: the canonical address is missing, expected https://acme.dev/limits/',
     ]);
   });
 });
@@ -188,6 +255,7 @@ describe('checkSite', () => {
 
   it('works at the root of a domain', () => {
     const html = '<a href="/b/"></a><a href="/gone/"></a>';
+
     const pages: Page[] = [
       { path: '/', html },
       { path: '/b/', html: '' },

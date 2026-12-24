@@ -16,6 +16,7 @@ export interface StartTag {
 }
 
 const RAW_TEXT = new Set(['script', 'style']);
+
 const ENTITIES: Readonly<Record<string, string>> = {
   amp: '&',
   quot: '"',
@@ -194,6 +195,54 @@ export function siteLinks(text: string, { origin, base }: DocsUrl): string[] {
   return [...text.matchAll(/https?:\/\/[^\s<>()"'`|\\]+/gu)]
     .map(([url]) => url.replace(/[.,:;]+$/u, ''))
     .filter((url) => url === site || url.startsWith(`${site}/`));
+}
+
+export interface RepositoryFile {
+  readonly path: string;
+  readonly text: string;
+}
+
+/** What each kind of file links to, which has to be the site under its present address. */
+const MUST_BE_THE_SITE: readonly (readonly [file: RegExp, link: RegExp])[] = [
+  [/\/package\.json$/u, /"homepage": "([^"]*)"/gu],
+  [/\/tests\/traps\/TRAPS\.md$/u, /<(https?:\/\/[^>]*)>/gu],
+  [/\/tests\/traps\/T\d+[^/]*\.test\.ts$/u, /^\/\/ Learn: (.*)$/gmu],
+  [/(?:^|\/)CHANGELOG\.md$/u, /\[(?:docs|docs site|changelog page)\]\(([^)]*)\)/gu],
+];
+
+/**
+ * Links that still point at an earlier address of the site. `siteLinks` finds only links under
+ * the present one, so after a move the old ones would pass as links to somebody else's site.
+ */
+export function addressProblems(files: readonly RepositoryFile[], docs: DocsUrl): string[] {
+  const site = `${docs.origin}${docs.base}/`;
+
+  return files.flatMap(({ path, text }) =>
+    MUST_BE_THE_SITE.filter(([file]) => file.test(path)).flatMap(([, link]) =>
+      [...text.matchAll(link)]
+        .filter(([, url = '']) => !url.startsWith(site))
+        .map(([, url = '']) => `${path}: "${url}" is not under ${site}`),
+    ),
+  );
+}
+
+/**
+ * Pages whose canonical address is not where they are served. A wrong `site` in the Astro config
+ * shows up nowhere else: every link on a page is a path.
+ */
+export function canonicalProblems(pages: readonly Page[], { origin }: DocsUrl): string[] {
+  return pages.flatMap(({ path, html }) => {
+    const canonical = scanStartTags(html)
+      .find(({ name, attributes }) => name === 'link' && attributes.get('rel') === 'canonical')
+      ?.attributes.get('href');
+
+    // The 404 page is one file, and its address is written with a slash.
+    const expected = `${origin}${path.replace(/\/404\.html$/u, '/404/')}`;
+
+    return canonical === expected
+      ? []
+      : [`${path}: the canonical address is ${canonical ?? 'missing'}, expected ${expected}`];
+  });
 }
 
 function decode(value: string): string {
