@@ -16,7 +16,8 @@ export const EXTRA_SOURCE = 'template/package/';
 export const OWN_FILES = [
   'scripts/init.ts',
   'scripts/init/',
-  '.github/workflows/template-init.yml',
+  'scripts/generate/',
+  '.github/workflows/template-generate.yml',
 ] as const;
 
 /** Written again by the rebuild commands. */

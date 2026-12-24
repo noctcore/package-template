@@ -1,6 +1,6 @@
 // Runs the real command on a copy of the template in its own git repository.
-// Only the slow scripts it calls are replaced; the template-init workflow runs
-// it with nothing replaced.
+// Only the slow scripts it calls are replaced; scripts/generate/ runs it
+// with nothing replaced.
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -226,7 +226,14 @@ test('a run ends with the package only, and cannot run twice', () => {
     'rate-limit-testing',
   ]);
 
-  for (const path of ['scripts/init.ts', 'scripts/init', 'template', 'docs'])
+  for (const path of [
+    'scripts/init.ts',
+    'scripts/init',
+    'scripts/generate',
+    '.github/workflows/template-generate.yml',
+    'template',
+    'docs',
+  ])
     expect([path, existsSync(join(root, path))]).toEqual([path, false]);
 
   expect(JSON.parse(readFileSync(join(root, '.noctcore/template.json'), 'utf8'))).toMatchObject({

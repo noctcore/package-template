@@ -118,7 +118,7 @@ export function ignoredFiles(root: string, tracked: ReadonlyTree): Ignored {
     }
   };
 
-  for (const folder of ['packages', 'template', 'site', 'scripts/init'])
+  for (const folder of ['packages', 'template', 'site', 'scripts/init', 'scripts/generate'])
     if (existsSync(join(root, folder))) walk(folder);
 
   return { output, other };

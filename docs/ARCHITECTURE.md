@@ -115,8 +115,8 @@ Any number of packages named `tplpkg-<suffix>`. Each is a copy of `template/pack
 4. Rebuild what is generated: `bun run release-notes changelog`, `bun run build`,
    `bun run api:update`, and last format every file git knows, because a name changes line lengths.
 5. Scan every path and file. Only when nothing is left: delete `scripts/init.ts`, `scripts/init/`,
-   `.github/workflows/template-init.yml` and the `init` script, and write `.noctcore/template.json`
-   with the version of the template and the answers.
+   `scripts/generate/`, `.github/workflows/template-generate.yml` and the `init` script, and write
+   `.noctcore/template.json` with the version of the template and the answers.
 
 Steps 1 to 3 are worked out in memory first, so `--dry-run` and a refused answer write nothing. A run
 that fails later prints the commands that undo it: `git restore --staged --worktree .` and
@@ -138,3 +138,12 @@ that fails later prints the commands that undo it: `git restore --staged --workt
   without a manifest.
 
 Packages stay `"private": true` until their first release, so nothing can publish them early.
+
+## Tested on real packages
+
+`.github/workflows/template-generate.yml` makes a package for each case in `scripts/generate/cases.ts`
+on every pull request and once a week. Each one is committed, cloned, installed from the lockfile and
+held to its own gate, its docs build, actionlint, zizmor and a second leftover scan. That scan shares
+no code with the one in init, and it reads the packed tarballs too. A last job plants what init has to
+refuse. To run one case here, stage your changes and run
+`bun scripts/generate/package.ts two-packages`.
