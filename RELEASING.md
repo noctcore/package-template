@@ -164,8 +164,9 @@ placeholder version. The real versions all come from the workflow.
 
 1. **You:** add its name where the packages are listed: `fixed` in `.changeset/config.json`, so it gets
    the version of the others, `packages` in `.noctcore/release-notes.json`,
-   `scripts/runtime-dependencies.json`, and a `pkg:` label in `.github/labeler.yml`. Create that label
-   with `bun scripts/setup-repo.ts --apply`.
+   `scripts/runtime-dependencies.json`, the `package` options in
+   `.github/ISSUE_TEMPLATE/bug_report.yml`, and a `pkg:` label in `.github/labeler.yml`. Create that
+   label with `bun scripts/setup-repo.ts --apply`.
 2. **You:** do step 1 above for it, with a changeset of its own (`bun run changeset`).
    `.changeset/first-release.md` is used up by the first release.
 3. **You:** create its name on npm (step 3), and merge the Version Packages pull request. While
