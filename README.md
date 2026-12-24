@@ -25,8 +25,10 @@ one that needs npm or a GitHub repository.
   People who install your package can use any package manager.
 - Staying in step with this template. A package made from it is yours, and nothing updates it later.
 
-A private repository works, but the CodeQL, `zizmor` and `dependency review` checks are red there
-unless you pay for GitHub's code security features.
+**Releases need a public repository.** GitHub Free, Pro and Team have required reviewers only there,
+and npm provenance, the signed record of where a version was built, does not work from a private
+one. In a private repository you can still build and test, but the CodeQL, `zizmor` and
+`dependency review` checks are red unless you pay for GitHub's code security features.
 
 ## Start
 
@@ -84,7 +86,7 @@ first release, and says which of them need you.
 
 | Question | What it changes |
 |---|---|
-| `scope` | The npm scope: `acme` gives `@acme/rate-limit` |
+| `scope` | The npm scope: `acme` gives `@acme/rate-limit`. It has to be your npm user name, or an npm organisation you may publish to |
 | `name` | The package, its folder and the repository. The three are always the same |
 | `description` | One sentence for npm, the README and the docs site |
 | `owner` | The GitHub user or organisation in every link |

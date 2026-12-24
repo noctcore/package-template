@@ -52,6 +52,7 @@ describe('the release environment check', () => {
   const create = 'create `release` with a required reviewer';
   const permission = 'has `actions: read`';
   const retry = 'Re-run this run';
+  const isPrivate = 'If the repository is private';
 
   const refused: readonly (readonly [string, Answer | 'unreachable', string, string])[] = [
     ['a missing environment', { status: 404 }, 'there is no `release` environment', create],
@@ -92,6 +93,9 @@ describe('the release environment check', () => {
       expect(result.output).toStartWith('::error::Not publishing:');
       expect(result.output).toContain(message);
       expect(result.output).toContain(advice);
+
+      // Required reviewers are what a private repository lacks.
+      expect(result.output.includes(isPrivate)).toBe(advice === create);
 
       for (const other of [create, permission, retry].filter((text) => text !== advice))
         expect(result.output).not.toContain(other);

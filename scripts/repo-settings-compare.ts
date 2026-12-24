@@ -46,6 +46,44 @@ function keepOneMethod(patch: Record<string, unknown>, live: Live, out: Out): vo
   }
 }
 
+/**
+ * A release needs a public repository: GitHub Free, Pro and Team have required reviewers
+ * only there, and npm takes provenance from nowhere else.
+ */
+function compareVisibility(live: Live): Result {
+  const out = collector('repository');
+  const isPrivate = live.repository['private'];
+
+  if (isPrivate === false) return out;
+
+  if (isPrivate === true)
+    out.add(
+      'different',
+      'it is private, and a release needs a public one: GitHub Free, Pro and Team have required ' +
+        'reviewers only there, and npm provenance does not work from a private one. Make it ' +
+        'public first, under Settings, General, Danger Zone',
+    );
+  else out.add('unknown', "private: not in GitHub's answer, and a release needs a public one");
+
+  return { ...out, hold: true };
+}
+
+/** Every workflow, and the branch limit of the `release` environment, name `main`. */
+function compareDefaultBranch(live: Live): Result {
+  const out = collector('repository');
+  const branch = live.repository['default_branch'];
+
+  if (branch === undefined) out.add('unknown', "default_branch: not in GitHub's answer");
+  else if (branch !== 'main')
+    out.add(
+      'different',
+      `the default branch is ${show(branch)}, and the workflows and the release run only for ` +
+        '`main`: not changed by --apply. Rename it under Settings, General, Default branch',
+    );
+
+  return out;
+}
+
 function compareRepository(settings: Settings, live: Live): Result {
   const out = collector('repository');
   const patch: Record<string, unknown> = {};
@@ -334,7 +372,9 @@ function compareLabels(settings: Settings, live: Live): Result {
 
 /** In the order the writes are made: the ruleset last, when the rest is in place. */
 export function compare(settings: Settings, live: Live): Result {
-  const results = [
+  const visibility = compareVisibility(live);
+
+  const compared = [
     compareRepository,
     compareSecurity,
     compareActions,
@@ -344,8 +384,11 @@ export function compare(settings: Settings, live: Live): Result {
     compareRuleset,
   ].map((one) => one(settings, live));
 
+  const results = [visibility, compareDefaultBranch(live), ...compared];
+
   return {
     items: results.flatMap((result) => result.items),
     writes: results.flatMap((result) => result.writes),
+    ...(visibility.hold ? { hold: true } : {}),
   };
 }

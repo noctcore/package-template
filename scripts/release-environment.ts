@@ -30,7 +30,9 @@ const THEN = 'then re-run this run (see RELEASING.md)';
 
 const CREATE =
   'Under Settings, Environments, create `release` with a required reviewer and deployment ' +
-  `branches limited to main, ${THEN}.`;
+  `branches limited to main, ${THEN}. If the repository is private, that is the likely cause: ` +
+  'GitHub Free, Pro and Team have required reviewers only in a public repository, so make it ' +
+  'public first.';
 
 // A re-run uses the workflow file of its own commit, so it never sees a fix.
 const PERMISSION =
