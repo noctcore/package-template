@@ -101,10 +101,9 @@
   flex-basis: 100%;
 }
 
-/* Out of the flow, so the hidden anchor leaves no gap before the date. */
+/* Last in its line, so it covers nothing, and a hidden one leaves no gap. */
 .cl .cl-anchor {
-  position: absolute;
-  margin-inline-start: 0.35rem;
+  padding-inline: 0.35rem;
   color: var(--docs-muted);
   font-weight: 400;
   text-decoration: none;
@@ -115,7 +114,7 @@
     opacity: 0;
   }
 
-  .cl :is(h2, h3):hover .cl-anchor,
+  .cl :is(.cl-head, h3):hover .cl-anchor,
   .cl .cl-anchor:focus-visible {
     opacity: 1;
   }
