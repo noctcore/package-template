@@ -3,13 +3,13 @@
  *
  * The trap: a check that only looks at the lines it can parse passes over a
  * row with a typo, and the trap behind it quietly loses its test. So every
- * line of the table and every file has to match the strict form.
+ * line after the table's header and every file has to match the strict form.
  */
 const ROW =
   /^\| T(\d+) \| (.+) \| (.+) \| \[(T\d{2,}-[a-z0-9-]+)\]\(\4\.test\.ts\) \|(?: .+)? \|$/u;
 
 const FILE = /^T(\d{2,})-[a-z0-9-]+\.test\.ts$/u;
-const TABLE_HEAD = /^\| ID \||^\|(?:-+\|)+$/u;
+const TABLE_HEAD = '| ID | Trap | Stopped by | Test | Also covered by |';
 
 /** The docs page of the trap, or TRAPS.md in a repository without a docs site. */
 const LEARN = /^https:\/\/\S+(?:\/learn\/traps\/#t(\d+)|\/tests\/traps\/TRAPS\.md)$/u;
@@ -22,9 +22,14 @@ export function trapTableProblems(table: string, files: ReadonlyMap<string, stri
   const lines = table
     .split(/\r?\n/u)
     .map((line) => line.trim())
-    .filter((line) => line.startsWith('|') && !TABLE_HEAD.test(line));
+    .filter((line) => line !== '');
 
-  for (const [index, line] of lines.entries()) {
+  const head = lines.indexOf(TABLE_HEAD);
+
+  if (head === -1) return [`no table with the header ${TABLE_HEAD}`];
+
+  // The table ends the file. The header and the line under it are the only two skipped.
+  for (const [index, line] of lines.slice(head + 2).entries()) {
     const [, id = '', trap = '', stoppedBy = '', name = ''] = ROW.exec(line) ?? [];
 
     if (id === '') {
